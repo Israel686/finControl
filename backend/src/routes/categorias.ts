@@ -1,16 +1,17 @@
+import type { FastifyInstance } from "fastify";
 import {
     criarCategoria,
     todasCategorias
-} from "../services/categoriasService.js";
+} from "../services/categoriasService.ts";
 
-export default async function categoriasRoutes(app) {
+export default async function categoriasRoutes(app: FastifyInstance) {
     app.get("/categorias", async (request, reply) => {
         const categorias = await todasCategorias();
 
         return reply.code(200).send(categorias);
     });
 
-    app.post("/categorias", async (request, reply) => {
+    app.post<{ Body: { nome?: unknown } }>("/categorias", async (request, reply) => {
         const nome = request.body?.nome;
 
         if (typeof nome !== "string" || nome.trim() === "") {

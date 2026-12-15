@@ -1,24 +1,28 @@
+import type { FastifyInstance } from "fastify";
 import {
+    type DadosMovimentacao,
     todasMovimentacoes,
     novaMovimentacao,
     removerMovimentacao,
     alterarMovimentacao
-} from "../services/movimentacoesService.js";
+} from "../services/movimentacoesService.ts";
 
-export default async function movimentacoesRotas(app) {
+type Parametros = { id: string };
+
+export default async function movimentacoesRotas(app: FastifyInstance) {
     app.get("/movimentacoes", async (request, reply) => {
         const resultado = await todasMovimentacoes();
 
         return reply.code(200).send(resultado);
     });
 
-    app.post("/movimentacoes", async (request, reply) => {
+    app.post<{ Body: DadosMovimentacao }>("/movimentacoes", async (request, reply) => {
         const resultado = await novaMovimentacao(request.body);
 
         return reply.code(201).send(resultado);
     });
 
-    app.delete("/movimentacoes/:id", async (request, reply) => {
+    app.delete<{ Params: Parametros }>("/movimentacoes/:id", async (request, reply) => {
         const id = Number(request.params.id);
 
         if (!Number.isSafeInteger(id) || id <= 0) {
@@ -32,7 +36,7 @@ export default async function movimentacoesRotas(app) {
         return reply.code(200).send(resultado);
     });
 
-    app.put("/movimentacoes/:id", async (request, reply) => {
+    app.put<{ Params: Parametros; Body: DadosMovimentacao }>("/movimentacoes/:id", async (request, reply) => {
         const id = Number(request.params.id);
 
         if (!Number.isSafeInteger(id) || id <= 0) {
