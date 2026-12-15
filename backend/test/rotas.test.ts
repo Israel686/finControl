@@ -1,20 +1,41 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { app } from "../src/app.ts";
 import pool from "../src/dataBase/db.ts";
+import type { DadosMovimentacao } from "../src/services/movimentacoesService.ts";
 
 after(async () => {
     await app.close();
     await pool.end();
 });
 
-const dados = {
+const dados: DadosMovimentacao = {
     nome: "Mercado",
     tipo: "despesa",
     valor: 35,
     data: "2026-11-05",
     categoria_id: 2
 };
+
+// O pg devolve NUMERIC como texto e DATE como Date. O Fastify serializa a data.
+const registro = {
+    ...dados,
+    id: 10,
+    valor: "35.00",
+    data: new Date("2026-11-05T03:00:00.000Z")
+};
+const movimentacaoJSON = { ...registro, data: registro.data.toISOString() };
+
+function simularCategoriaExistente(t: TestContext, operacao: "INSERT" | "UPDATE", linhas: typeof registro[]) {
+    return t.mock.method(pool, "query", async (sql: string, valores: unknown[]) => {
+        if (sql.startsWith("SELECT")) {
+            assert.deepEqual(valores, [dados.categoria_id]);
+            return { rows: [{ id: dados.categoria_id }] };
+        }
+        assert.ok(sql.startsWith(operacao));
+        return { rows: linhas };
+    });
+}
 
 test("listagens vazias retornam 200 e um array vazio", async (t) => {
     t.mock.method(pool, "query", async () => ({ rows: [] }));
@@ -49,6 +70,32 @@ test("criar categoria remove espaços nas pontas e retorna 201", async (t) => {
     assert.deepEqual(resposta.json(), { id: 2, nome: "Alimentação" });
 });
 
+test("listar movimentações retorna todos os registros com valor e data serializados", async (t) => {
+    const outra = { ...registro, id: 11, nome: "Transporte", valor: "12.50" };
+    t.mock.method(pool, "query", async () => ({ rows: [registro, outra] }));
+
+    const resposta = await app.inject({ method: "GET", url: "/movimentacoes" });
+
+    assert.equal(resposta.statusCode, 200);
+    assert.deepEqual(resposta.json(), [
+        movimentacaoJSON,
+        { ...movimentacaoJSON, id: 11, nome: "Transporte", valor: "12.50" }
+    ]);
+});
+
+test("criar movimentação com categoria existente retorna 201 e o registro criado", async (t) => {
+    const consulta = simularCategoriaExistente(t, "INSERT", [registro]);
+
+    const resposta = await app.inject({ method: "POST", url: "/movimentacoes", payload: dados });
+
+    assert.equal(resposta.statusCode, 201);
+    assert.deepEqual(resposta.json(), movimentacaoJSON);
+    assert.equal(consulta.mock.callCount(), 2);
+    assert.deepEqual(consulta.mock.calls[1].arguments[1], [
+        dados.nome, dados.valor, dados.tipo, dados.data, dados.categoria_id
+    ]);
+});
+
 test("categoria inexistente impede a criação da movimentação", async (t) => {
     const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
     const resposta = await app.inject({ method: "POST", url: "/movimentacoes", payload: dados });
@@ -67,6 +114,32 @@ test("atualização usa o ID numérico da URL mesmo se o corpo contiver outro ID
     });
     assert.equal(resposta.statusCode, 200);
     assert.equal(resposta.json().id, 10);
+});
+
+test("atualizar movimentação inexistente com categoria válida retorna 404", async (t) => {
+    const consulta = simularCategoriaExistente(t, "UPDATE", []);
+
+    const resposta = await app.inject({
+        method: "PUT", url: "/movimentacoes/10", payload: dados
+    });
+
+    assert.equal(resposta.statusCode, 404);
+    assert.equal(resposta.json().message, "Movimentação não encontrada");
+    assert.equal(consulta.mock.callCount(), 2);
+});
+
+test("excluir movimentação pelo ID da URL retorna 200 e o registro removido", async (t) => {
+    const consulta = t.mock.method(pool, "query", async (sql: string, valores: unknown[]) => {
+        assert.ok(sql.startsWith("DELETE"));
+        assert.deepEqual(valores, [registro.id]);
+        return { rows: [registro] };
+    });
+
+    const resposta = await app.inject({ method: "DELETE", url: "/movimentacoes/10" });
+
+    assert.equal(resposta.statusCode, 200);
+    assert.deepEqual(resposta.json(), movimentacaoJSON);
+    assert.equal(consulta.mock.callCount(), 1);
 });
 
 test("excluir movimentação inexistente retorna 404", async (t) => {

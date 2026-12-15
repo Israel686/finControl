@@ -1,1 +1,98 @@
-"# finControl" 
+# finControl
+
+API de estudo para cadastrar categorias e registrar movimentações financeiras com Fastify, TypeScript e PostgreSQL.
+
+## Executar localmente
+
+Use Node.js 22.18 ou superior. Na raiz do projeto, execute `npm ci` para instalar as dependências.
+
+Para usar a API, configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` e `DB_NAME` no arquivo local `.env`. O banco precisa ter as tabelas `categorias` e `movimentacoes` já criadas. Ainda não há migrations no projeto.
+
+| Comando | Resultado |
+| --- | --- |
+| `npm run test:db` | Confere a conexão com o PostgreSQL usando `SELECT NOW()`. |
+| `npm run dev` | Inicia a API em `http://localhost:3333` e reinicia ao salvar. |
+| `npm run typecheck` | Verifica os tipos. |
+| `npm test` | Executa os [testes de rotas](backend/test/rotas.test.ts) com consultas simuladas, sem precisar de PostgreSQL ou servidor ativo. |
+| `npm run build` | Compila o projeto. Use `npm start` para executar a versão compilada. |
+
+## Exemplo de uso
+
+Envie os pedidos abaixo para `http://localhost:3333` em um banco de desenvolvimento. Use os IDs devolvidos na criação no lugar dos exemplos `2` e `10`. O DELETE remove o lançamento do banco configurado.
+
+### Criar e listar categorias
+
+```http
+POST /categorias
+Content-Type: application/json
+
+{"nome":"  Alimentação  "}
+```
+
+A API remove espaços nas pontas e responde com 201.
+
+```json
+{"id":2,"nome":"Alimentação"}
+```
+
+`GET /categorias` retorna 200 com uma lista como `[{"id":2,"nome":"Alimentação"}]`. Sem categorias, retorna `[]`.
+
+### Registrar uma despesa
+
+```http
+POST /movimentacoes
+Content-Type: application/json
+
+{
+  "nome": "Mercado",
+  "tipo": "despesa",
+  "valor": 35,
+  "data": "2026-11-05",
+  "categoria_id": 2
+}
+```
+
+Com a categoria cadastrada, a resposta é 201 com o registro criado.
+
+```json
+{
+  "id": 10,
+  "nome": "Mercado",
+  "tipo": "despesa",
+  "valor": "35.00",
+  "data": "2026-11-05T03:00:00.000Z",
+  "categoria_id": 2
+}
+```
+
+O exemplo usa os valores simulados nos testes. Na entrada, envie `valor` como número e `data` como texto no formato `AAAA-MM-DD`. Na leitura, o driver devolve `NUMERIC` como texto e `DATE` como objeto `Date`. O JSON traz a data em UTC. A quantidade de casas decimais depende da coluna e o horário pode variar conforme o fuso do servidor.
+
+### Consultar, editar e excluir
+
+`GET /movimentacoes` retorna 200 com uma lista de registros no formato acima. Quando não há lançamentos, o corpo é `[]`.
+
+Para alterar o valor, envie todos os campos. O ID da URL identifica o lançamento.
+
+```http
+PUT /movimentacoes/10
+Content-Type: application/json
+
+{
+  "nome": "Mercado",
+  "tipo": "despesa",
+  "valor": 42.50,
+  "data": "2026-11-05",
+  "categoria_id": 2
+}
+```
+
+O PUT retorna 200 com o registro atualizado. `DELETE /movimentacoes/10` dispensa corpo e retorna 200 com o registro removido.
+
+### Erros previstos
+
+| Situação | HTTP | Campo da resposta | Mensagem |
+| --- | --- | --- | --- |
+| Nome da categoria vazio | 400 | `mensagem` | Informe o nome da categoria |
+| ID inválido na URL do PUT ou DELETE | 400 | `mensagem` | O ID deve ser um número inteiro positivo |
+| Categoria inexistente no POST ou PUT de movimentações | 404 | `message` | Categoria não cadastrada |
+| Movimentação inexistente no PUT com categoria válida ou no DELETE | 404 | `message` | Movimentação não encontrada |
