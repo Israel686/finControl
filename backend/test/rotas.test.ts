@@ -125,13 +125,40 @@ test("categoria inexistente impede a criação da movimentação", async (t) => 
     assert.equal(consulta.mock.callCount(), 1);
 });
 
+test("PUT e DELETE rejeitam IDs fora do formato ou do limite da coluna", async (t) => {
+    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    for (const id of ["1e2", "0x10", "1.5", "-1", "2147483648"]) {
+        const url = `/movimentacoes/${id}`;
+        for (const method of ["PUT", "DELETE"] as const) {
+            const resposta = await app.inject({ method, url, payload: method === "PUT" ? dados : undefined });
+            assert.equal(resposta.statusCode, 400);
+            assert.equal(resposta.json().erros[0].campo, "id");
+        }
+    }
+    assert.equal(consulta.mock.callCount(), 0);
+});
+
+test("PUT informa todos os campos inválidos e exige a movimentação completa", async (t) => {
+    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const resposta = await app.inject({
+        method: "PUT", url: "/movimentacoes/10",
+        payload: { nome: "  ", valor: -1, tipo: "receita", categoria_id: 2 }
+    });
+    assert.equal(resposta.statusCode, 400);
+    const campos = resposta.json().erros.map((erro: { campo: string }) => erro.campo);
+    assert.deepEqual(campos.sort(), ["data", "nome", "valor"]);
+    assert.equal(consulta.mock.callCount(), 0);
+});
+
 test("atualização usa o ID numérico da URL mesmo se o corpo contiver outro ID", async (t) => {
     t.mock.method(pool, "query", async (sql: string, valores: unknown[]) => {
         if (sql.startsWith("SELECT")) return { rows: [{ id: 2 }] };
+        assert.equal(valores[0], "Salário");
         return { rows: [{ ...dados, id: valores.at(-1) }] };
     });
     const resposta = await app.inject({
-        method: "PUT", url: "/movimentacoes/10", payload: { ...dados, id: 99 }
+        method: "PUT", url: "/movimentacoes/10",
+        payload: { ...dados, nome: "  Salário  ", tipo: "receita", id: 99 }
     });
     assert.equal(resposta.statusCode, 200);
     assert.equal(resposta.json().id, 10);

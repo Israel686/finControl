@@ -2,6 +2,11 @@ import { z } from "zod";
 
 const idSchema = z.int32("Informe um ID inteiro válido").positive("O ID deve ser positivo");
 
+export const movimentacaoParamsSchema = z.object({
+    id: z.string().regex(/^\d+$/, "O ID deve conter apenas dígitos")
+        .transform(Number).pipe(idSchema)
+});
+
 export const movimentacaoSchema = z.object({
     nome: z.string("Informe o nome da movimentação").trim()
         .min(1, "Informe o nome da movimentação")

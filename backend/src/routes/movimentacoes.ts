@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { movimentacaoSchema, type DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
+import { movimentacaoSchema, movimentacaoParamsSchema } from "../schemas/movimentacoesSchema.ts";
 import { erroValidacao } from "./erroValidacao.ts";
 import {
     todasMovimentacoes,
@@ -8,7 +8,7 @@ import {
     alterarMovimentacao
 } from "../services/movimentacoesService.ts";
 
-type Parametros = { id: string };
+const mensagemId = "O ID deve ser um número inteiro positivo";
 
 export default async function movimentacoesRotas(app: FastifyInstance) {
     app.get("/movimentacoes", async (request, reply) => {
@@ -28,32 +28,31 @@ export default async function movimentacoesRotas(app: FastifyInstance) {
         return reply.code(201).send(resultado);
     });
 
-    app.delete<{ Params: Parametros }>("/movimentacoes/:id", async (request, reply) => {
-        const id = Number(request.params.id);
-
-        if (!Number.isSafeInteger(id) || id <= 0) {
-            return reply.code(400).send({
-                mensagem: "O ID deve ser um número inteiro positivo"
-            });
+    app.delete("/movimentacoes/:id", async (request, reply) => {
+        const params = movimentacaoParamsSchema.safeParse(request.params);
+        if (!params.success) {
+            return reply.code(400).send(erroValidacao(params.error, mensagemId));
         }
 
-        const resultado = await removerMovimentacao({ id });
+        const resultado = await removerMovimentacao(params.data);
 
         return reply.code(200).send(resultado);
     });
 
-    app.put<{ Params: Parametros; Body: DadosMovimentacao }>("/movimentacoes/:id", async (request, reply) => {
-        const id = Number(request.params.id);
+    app.put("/movimentacoes/:id", async (request, reply) => {
+        const params = movimentacaoParamsSchema.safeParse(request.params);
+        if (!params.success) {
+            return reply.code(400).send(erroValidacao(params.error, mensagemId));
+        }
 
-        if (!Number.isSafeInteger(id) || id <= 0) {
-            return reply.code(400).send({
-                mensagem: "O ID deve ser um número inteiro positivo"
-            });
+        const validacao = movimentacaoSchema.safeParse(request.body);
+        if (!validacao.success) {
+            return reply.code(400).send(erroValidacao(validacao.error));
         }
 
         const resultado = await alterarMovimentacao({
-            ...request.body,
-            id
+            ...validacao.data,
+            id: params.data.id
         });
 
         return reply.code(200).send(resultado);
