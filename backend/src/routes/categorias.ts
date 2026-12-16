@@ -1,4 +1,6 @@
 import type { FastifyInstance } from "fastify";
+import { categoriaSchema } from "../schemas/categoriasSchema.ts";
+import { erroValidacao } from "./erroValidacao.ts";
 import {
     criarCategoria,
     todasCategorias
@@ -11,18 +13,14 @@ export default async function categoriasRoutes(app: FastifyInstance) {
         return reply.code(200).send(categorias);
     });
 
-    app.post<{ Body: { nome?: unknown } }>("/categorias", async (request, reply) => {
-        const nome = request.body?.nome;
-
-        if (typeof nome !== "string" || nome.trim() === "") {
-            return reply.code(400).send({
-                mensagem: "Informe o nome da categoria"
-            });
+    app.post("/categorias", async (request, reply) => {
+        const validacao = categoriaSchema.safeParse(request.body);
+        if (!validacao.success) {
+            const erro = validacao.error;
+            return reply.code(400).send(erroValidacao(erro, erro.issues[0].message));
         }
 
-        const novaCategoria = await criarCategoria({
-            nome: nome.trim()
-        });
+        const novaCategoria = await criarCategoria(validacao.data);
 
         return reply.code(201).send(novaCategoria);
     });

@@ -59,6 +59,17 @@ test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t)
     assert.equal(consulta.mock.callCount(), 0);
 });
 
+test("POST de categorias identifica nome ausente, inválido ou longo sem consultar o banco", async (t) => {
+    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    for (const payload of [{}, { nome: 42 }, { nome: "  " }, { nome: "a".repeat(51) }]) {
+        const resposta = await app.inject({ method: "POST", url: "/categorias", payload });
+        assert.equal(resposta.statusCode, 400);
+        assert.equal(resposta.json().erros[0].campo, "nome");
+        assert.equal(resposta.json().mensagem, resposta.json().erros[0].mensagem);
+    }
+    assert.equal(consulta.mock.callCount(), 0);
+});
+
 test("criar categoria remove espaços nas pontas e retorna 201", async (t) => {
     t.mock.method(pool, "query", async (_sql: string, valores: string[]) => ({
         rows: [{ id: 2, nome: valores[0] }]
