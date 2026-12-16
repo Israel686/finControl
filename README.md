@@ -88,6 +88,30 @@ Content-Type: application/json
 
 O PUT retorna 200 com o registro atualizado. `DELETE /movimentacoes/10` dispensa corpo e retorna 200 com o registro removido.
 
+## Validação das requisições
+
+O Zod valida os dados antes de consultar o PostgreSQL. O POST e o PUT de movimentações exigem os cinco campos. O PUT usa o ID da URL mesmo quando o corpo também contém um `id`.
+
+| Campo | Regra |
+| --- | --- |
+| `nome` de categoria ou movimentação | Texto de 1 a 50 caracteres após remover espaços das pontas. |
+| `tipo` | `receita` ou `despesa`, em minúsculas. |
+| `valor` | Número positivo de até 9.999.999.999,99 com no máximo duas casas decimais. No JSON, use ponto decimal e envie sem aspas. |
+| `data` | Data válida no formato `AAAA-MM-DD`, com ano a partir de 0001. |
+| `categoria_id` | Número inteiro entre 1 e 2147483647. O serviço verifica se a categoria existe. |
+| `id` na URL | Apenas dígitos decimais, com valor entre 1 e 2147483647. |
+
+Se você enviar a despesa do exemplo com `"valor": -10`, a API responderá com HTTP 400 e indicará o campo que precisa de correção.
+
+```json
+{
+  "mensagem": "Dados inválidos",
+  "erros": [
+    { "campo": "valor", "mensagem": "O valor deve ser maior que zero" }
+  ]
+}
+```
+
 ### Erros previstos
 
 | Situação | HTTP | Campo da resposta | Mensagem |
