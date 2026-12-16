@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { movimentacaoSchema, type DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
+import { erroValidacao } from "./erroValidacao.ts";
 import {
-    type DadosMovimentacao,
     todasMovimentacoes,
     novaMovimentacao,
     removerMovimentacao,
@@ -16,8 +17,13 @@ export default async function movimentacoesRotas(app: FastifyInstance) {
         return reply.code(200).send(resultado);
     });
 
-    app.post<{ Body: DadosMovimentacao }>("/movimentacoes", async (request, reply) => {
-        const resultado = await novaMovimentacao(request.body);
+    app.post("/movimentacoes", async (request, reply) => {
+        const validacao = movimentacaoSchema.safeParse(request.body);
+        if (!validacao.success) {
+            return reply.code(400).send(erroValidacao(validacao.error));
+        }
+
+        const resultado = await novaMovimentacao(validacao.data);
 
         return reply.code(201).send(resultado);
     });

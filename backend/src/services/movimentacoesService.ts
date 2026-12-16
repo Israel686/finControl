@@ -1,12 +1,6 @@
 import pool from "../dataBase/db.ts";
 
-export type DadosMovimentacao = {
-    nome: string;
-    tipo: string;
-    valor: number;
-    data: string;
-    categoria_id: number;
-};
+import type { DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
 
 // O pg lê NUMERIC como texto e DATE como Date.
 type Movimentacao = Omit<DadosMovimentacao, "valor" | "data"> & {

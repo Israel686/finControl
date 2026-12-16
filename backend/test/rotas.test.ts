@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import { app } from "../src/app.ts";
 import pool from "../src/dataBase/db.ts";
-import type { DadosMovimentacao } from "../src/services/movimentacoesService.ts";
+import type { DadosMovimentacao } from "../src/schemas/movimentacoesSchema.ts";
 
 after(async () => {
     await app.close();
@@ -86,7 +86,9 @@ test("listar movimentações retorna todos os registros com valor e data seriali
 test("criar movimentação com categoria existente retorna 201 e o registro criado", async (t) => {
     const consulta = simularCategoriaExistente(t, "INSERT", [registro]);
 
-    const resposta = await app.inject({ method: "POST", url: "/movimentacoes", payload: dados });
+    const resposta = await app.inject({
+        method: "POST", url: "/movimentacoes", payload: { ...dados, nome: "  Mercado  " }
+    });
 
     assert.equal(resposta.statusCode, 201);
     assert.deepEqual(resposta.json(), movimentacaoJSON);
@@ -94,6 +96,25 @@ test("criar movimentação com categoria existente retorna 201 e o registro cria
     assert.deepEqual(consulta.mock.calls[1].arguments[1], [
         dados.nome, dados.valor, dados.tipo, dados.data, dados.categoria_id
     ]);
+});
+
+test("POST rejeita campos inválidos antes de consultar a categoria", async (t) => {
+    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const casos = [
+        { valor: -10 }, { valor: 0 }, { valor: "35" }, { valor: 0.001 },
+        { valor: 10_000_000_000 }, { nome: "  " }, { nome: "a".repeat(51) },
+        { tipo: "outro" }, { data: "2026-02-30" }, { data: undefined },
+        { categoria_id: 0 }, { categoria_id: 1.5 }, { categoria_id: 2147483648 }
+    ];
+
+    for (const invalido of casos) {
+        const resposta = await app.inject({
+            method: "POST", url: "/movimentacoes", payload: { ...dados, ...invalido }
+        });
+        assert.equal(resposta.statusCode, 400, JSON.stringify(invalido));
+        assert.equal(resposta.json().erros[0].campo, Object.keys(invalido)[0]);
+    }
+    assert.equal(consulta.mock.callCount(), 0);
 });
 
 test("categoria inexistente impede a criação da movimentação", async (t) => {
