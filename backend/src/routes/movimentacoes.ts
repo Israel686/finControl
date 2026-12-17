@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { movimentacaoSchema, movimentacaoParamsSchema } from "../schemas/movimentacoesSchema.ts";
-import { erroValidacao } from "./erroValidacao.ts";
+import { erroValidacao } from "../errors/erroValidacao.ts";
 import {
     todasMovimentacoes,
     novaMovimentacao,

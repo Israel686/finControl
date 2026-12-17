@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { categoriaSchema } from "../schemas/categoriasSchema.ts";
-import { erroValidacao } from "./erroValidacao.ts";
+import { erroValidacao } from "../errors/erroValidacao.ts";
 import {
     criarCategoria,
     todasCategorias
