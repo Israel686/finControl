@@ -6,8 +6,8 @@ async function testarConexao() {
 
         console.log("Conexão realizada com sucesso!");
         console.log(resultado.rows);
-    } catch (erro) {
-        console.error("Erro ao conectar:", erro);
+    } catch {
+        console.error("Não foi possível conectar ao PostgreSQL. Verifique o banco e a configuração.");
         process.exitCode = 1;
     } finally {
         await pool.end();

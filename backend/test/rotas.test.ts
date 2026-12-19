@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
+import "./ambienteSimulado.ts";
 import { app } from "../src/app.ts";
 import pool from "../src/dataBase/db.ts";
 import type { DadosMovimentacao } from "../src/schemas/movimentacoesSchema.ts";
