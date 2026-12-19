@@ -46,6 +46,23 @@ test("listagens vazias retornam 200 e um array vazio", async (t) => {
     }
 });
 
+test("falha inesperada do banco retorna 500 sem expor detalhes internos", async (t) => {
+    t.mock.method(pool, "query", async () => {
+        throw Object.assign(new Error("Falha interna em SELECT * FROM movimentacoes"), {
+            code: "42P01",
+            detail: "Informação privada do banco"
+        });
+    });
+
+    const resposta = await app.inject({ method: "GET", url: "/movimentacoes" });
+
+    assert.equal(resposta.statusCode, 500);
+    assert.deepEqual(resposta.json(), {
+        statusCode: 500,
+        mensagem: "Erro interno do servidor"
+    });
+});
+
 test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t) => {
     const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
     const categoria = await app.inject({
