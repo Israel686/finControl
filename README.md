@@ -118,5 +118,25 @@ Se você enviar a despesa do exemplo com `"valor": -10`, a API responderá com H
 | --- | --- | --- | --- |
 | Nome da categoria vazio | 400 | `mensagem` | Informe o nome da categoria |
 | ID inválido na URL do PUT ou DELETE | 400 | `mensagem` | O ID deve ser um número inteiro positivo |
+| JSON malformado | 400 | `code` | `FST_ERR_CTP_INVALID_JSON_BODY` |
 | Categoria inexistente no POST ou PUT de movimentações | 404 | `message` | Categoria não cadastrada |
 | Movimentação inexistente no PUT com categoria válida ou no DELETE | 404 | `message` | Movimentação não encontrada |
+| Tipo de conteúdo não suportado | 415 | `code` | `FST_ERR_CTP_INVALID_MEDIA_TYPE` |
+| Falha inesperada | 500 | `mensagem` | Erro interno do servidor |
+
+### Como a API trata as falhas
+
+O Fastify verifica o formato da requisição antes de chamar o controller. Se o JSON for válido, o controller usa o Zod para verificar os campos. Por isso, um JSON incompleto e um valor negativo podem gerar HTTP 400 com corpos diferentes.
+
+Os serviços usam [AppError](backend/src/errors/AppError.ts) para situações conhecidas com mensagem pública, como uma categoria inexistente. O [tratamento global](backend/src/errors/errorHandler.ts) preserva o formato dos erros 4xx de negócio e do Fastify.
+
+Se uma consulta falhar inesperadamente, por exemplo em `GET /movimentacoes`, o cliente recebe HTTP 500 com o corpo abaixo.
+
+```json
+{
+  "statusCode": 500,
+  "mensagem": "Erro interno do servidor"
+}
+```
+
+O log do servidor identifica a requisição pelo `reqId`, método e caminho da rota. O tratamento global omite o corpo da requisição, os valores dos parâmetros e a mensagem original da exceção. Para verificar esse comportamento sem interromper o banco, execute `npm test`. Os testes simulam falhas do PostgreSQL.
