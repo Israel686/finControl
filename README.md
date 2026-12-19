@@ -6,14 +6,26 @@ API de estudo para cadastrar categorias e registrar movimentações financeiras 
 
 Use Node.js 22.18 ou superior. Na raiz do projeto, execute `npm ci` para instalar as dependências.
 
-Para usar a API, configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` e `DB_NAME` no arquivo local `.env`. O banco precisa ter as tabelas `categorias` e `movimentacoes` já criadas. Ainda não há migrations no projeto.
+Se ainda não tiver um `.env`, copie [.env.example](.env.example) para `.env` na raiz. Preencha a senha e ajuste os dados para o seu PostgreSQL. As variáveis já definidas no ambiente têm prioridade sobre o arquivo. Mantenha as credenciais apenas no ambiente ou no arquivo local ignorado pelo Git.
+
+| Variável | Regra | Padrão se ausente |
+| --- | --- | --- |
+| `NODE_ENV` | `development`, `test` ou `production` | `development` |
+| `PORT` | Porta HTTP inteira de 1 a 65535 | `3333` |
+| `DB_HOST`, `DB_USER`, `DB_NAME` | Textos obrigatórios, com espaços nas pontas removidos | Sem padrão |
+| `DB_PORT` | Porta do PostgreSQL inteira de 1 a 65535 | Sem padrão |
+| `DB_PASSWORD` | Senha obrigatória, com pelo menos um caractere diferente de espaço. Os espaços são preservados. | Sem padrão |
+
+O [schema de ambiente](backend/src/config/envSchema.ts) verifica as variáveis antes de criar o pool ou abrir a porta HTTP. Se uma variável estiver inválida, a inicialização para e informa o nome do campo. Por exemplo, `PORT=` é inválido. Remova a linha para usar a porta padrão.
+
+A validação verifica o formato dos dados. Para confirmar a conexão, execute `npm run test:db`. O banco precisa ter as tabelas `categorias` e `movimentacoes` já criadas para utilizar as rotas. Ainda não há migrations no projeto.
 
 | Comando | Resultado |
 | --- | --- |
 | `npm run test:db` | Confere a conexão com o PostgreSQL usando `SELECT NOW()`. |
-| `npm run dev` | Inicia a API em `http://localhost:3333` e reinicia ao salvar. |
+| `npm run dev` | Inicia a API na porta configurada (por padrão, `http://localhost:3333`) e reinicia ao salvar arquivos TypeScript. |
 | `npm run typecheck` | Verifica os tipos. |
-| `npm test` | Executa os [testes de rotas](backend/test/rotas.test.ts) com consultas simuladas, sem precisar de PostgreSQL ou servidor ativo. |
+| `npm test` | Verifica a configuração e as rotas com dados fictícios, sem precisar de `.env`, PostgreSQL ou servidor ativo. |
 | `npm run build` | Compila o projeto. Use `npm start` para executar a versão compilada. |
 
 ## Exemplo de uso
