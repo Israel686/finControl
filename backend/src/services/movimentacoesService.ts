@@ -1,5 +1,5 @@
 import pool from "../dataBase/db.ts";
-
+import { AppError } from "../errors/AppError.ts";
 import type { DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
 
 // O pg lê NUMERIC como texto e DATE como Date.
@@ -9,10 +9,6 @@ type Movimentacao = Omit<DadosMovimentacao, "valor" | "data"> & {
     data: Date;
 };
 
-class ErroNaoEncontrado extends Error {
-    readonly statusCode = 404;
-}
-
 async function verificarCategoria(categoriaId: number) {
     const resultado = await pool.query<{ id: number }>(
         "SELECT id FROM categorias WHERE id = $1",
@@ -20,7 +16,7 @@ async function verificarCategoria(categoriaId: number) {
     );
 
     if (resultado.rows.length === 0) {
-        throw new ErroNaoEncontrado("Categoria não cadastrada");
+        throw new AppError("Categoria não cadastrada", 404);
     }
 }
 
@@ -56,7 +52,7 @@ export async function removerMovimentacao(move: { id: number }) {
     );
 
     if (resultado.rows.length === 0) {
-        throw new ErroNaoEncontrado("Movimentação não encontrada");
+        throw new AppError("Movimentação não encontrada", 404);
     }
 
     return resultado.rows[0];
@@ -79,7 +75,7 @@ export async function alterarMovimentacao(move: DadosMovimentacao & { id: number
     );
 
     if (resultado.rows.length === 0) {
-        throw new ErroNaoEncontrado("Movimentação não encontrada");
+        throw new AppError("Movimentação não encontrada", 404);
     }
 
     return resultado.rows[0];
