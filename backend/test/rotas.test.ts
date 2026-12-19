@@ -63,12 +63,55 @@ test("falha inesperada do banco retorna 500 sem expor detalhes internos", async 
     });
 });
 
+test("um status 4xx em uma exceção desconhecida não torna a mensagem pública", async (t) => {
+    t.mock.method(pool, "query", async () => {
+        throw Object.assign(new Error("Detalhe privado do serviço"), { statusCode: 400 });
+    });
+
+    const resposta = await app.inject({ method: "GET", url: "/categorias" });
+    assert.equal(resposta.statusCode, 500);
+    assert.deepEqual(resposta.json(), {
+        statusCode: 500,
+        mensagem: "Erro interno do servidor"
+    });
+});
+
+test("JSON malformado retorna 400 antes de chegar ao controller", async (t) => {
+    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const resposta = await app.inject({
+        method: "POST", url: "/movimentacoes",
+        headers: { "content-type": "application/json" },
+        payload: '{"nome":'
+    });
+
+    assert.equal(resposta.statusCode, 400);
+    assert.equal(resposta.json().code, "FST_ERR_CTP_INVALID_JSON_BODY");
+    assert.equal(consulta.mock.callCount(), 0);
+});
+
+test("tipo de conteúdo não suportado preserva o 415 do Fastify", async (t) => {
+    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const resposta = await app.inject({
+        method: "POST", url: "/categorias",
+        headers: { "content-type": "application/xml" },
+        payload: "<categoria/>"
+    });
+
+    assert.equal(resposta.statusCode, 415);
+    assert.equal(resposta.json().code, "FST_ERR_CTP_INVALID_MEDIA_TYPE");
+    assert.equal(consulta.mock.callCount(), 0);
+});
+
 test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t) => {
     const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
     const categoria = await app.inject({
         method: "POST", url: "/categorias", payload: { nome: "   " }
     });
     assert.equal(categoria.statusCode, 400);
+    assert.deepEqual(categoria.json(), {
+        mensagem: "Informe o nome da categoria",
+        erros: [{ campo: "nome", mensagem: "Informe o nome da categoria" }]
+    });
     const excluir = await app.inject({ method: "DELETE", url: "/movimentacoes/abc" });
     assert.equal(excluir.statusCode, 400);
     const editar = await app.inject({ method: "PUT", url: "/movimentacoes/0", payload: dados });
@@ -149,7 +192,11 @@ test("categoria inexistente impede a criação da movimentação", async (t) => 
     const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
     const resposta = await app.inject({ method: "POST", url: "/movimentacoes", payload: dados });
     assert.equal(resposta.statusCode, 404);
-    assert.equal(resposta.json().message, "Categoria não cadastrada");
+    assert.deepEqual(resposta.json(), {
+        statusCode: 404,
+        error: "Not Found",
+        message: "Categoria não cadastrada"
+    });
     assert.equal(consulta.mock.callCount(), 1);
 });
 
