@@ -11,6 +11,13 @@ services:
       - "127.0.0.1:5433:5432"
     tmpfs:
       - /var/lib/postgresql
+    volumes:
+      - type: bind
+        source: ./docker/postgres/init.sql
+        target: /docker-entrypoint-initdb.d/01-init.sql
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fincontrol_test", "-d", "fincontrol_test"]
       interval: 2s
