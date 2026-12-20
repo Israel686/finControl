@@ -28,6 +28,37 @@ A validação verifica o formato dos dados. Para confirmar a conexão, execute `
 | `npm test` | Verifica a configuração e as rotas com dados fictícios, sem precisar de `.env`, PostgreSQL ou servidor ativo. |
 | `npm run build` | Compila o projeto. Use `npm start` para executar a versão compilada. |
 
+## PostgreSQL descartável para testes
+
+O [Compose de testes](compose.test.yaml) inicia somente um PostgreSQL 18, no projeto Docker `fincontrol-test`. O banco e o usuário se chamam `fincontrol_test`. A porta local `127.0.0.1:5433` encaminha as conexões para a porta 5432 do container.
+
+1. Inicie o Docker Desktop com containers Linux e confira se a porta 5433 está livre.
+2. Na primeira execução, copie [.env.test.example](.env.test.example) para `.env.test` na raiz, se o arquivo ainda não existir. Preencha `TEST_DB_PASSWORD` com uma senha exclusiva de teste. Use letras e números para evitar diferenças de interpretação entre Node e Compose. O Git ignora esse arquivo.
+3. Na raiz, execute os comandos abaixo. O primeiro aguarda o PostgreSQL ficar disponível. O segundo conecta pelo driver da aplicação e confirma o destino, o usuário, a identificação do banco e as duas tabelas.
+
+```bash
+npm run db:test:up
+npm run db:test:check
+```
+
+O [SQL de inicialização](docker/postgres/init.sql) cria `categorias` e `movimentacoes` com IDs automáticos e chave estrangeira. A estrutura é exclusiva dos testes. O arquivo não contém dados pessoais e não deve ser aplicado no banco de desenvolvimento.
+
+**Os dados desaparecem quando o container para.** O Compose usa armazenamento temporário em memória (`tmpfs`). O comando abaixo encerra e remove o ambiente.
+
+```bash
+npm run db:test:down
+```
+
+Para começar com tabelas vazias, execute `db:test:down` antes de `db:test:up`. Usar apenas `up` com o container ativo pode manter os registros da sessão atual. Recrie o container também após editar o SQL de inicialização ou trocar a senha.
+
+### Qual comando usar?
+
+- `npm test` continua executando a suíte com dados simulados e sem Docker.
+- `npm run test:db` testa a conexão configurada para a aplicação no ambiente normal.
+- `npm run db:test:check` usa o [ambiente de integração](backend/test/integration/setup.ts) para conectar ao banco descartável. O comando falha se o container estiver desligado, a senha estiver incorreta ou o banco não tiver a identificação esperada.
+
+Os comandos do Compose não alteram o destino do `npm run dev`. A verificação de infraestrutura não executa o CRUD das rotas.
+
 ## Exemplo de uso
 
 Envie os pedidos abaixo para `http://localhost:3333` em um banco de desenvolvimento. Use os IDs devolvidos na criação no lugar dos exemplos `2` e `10`. O DELETE remove o lançamento do banco configurado.
