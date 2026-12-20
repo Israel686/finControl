@@ -13,7 +13,10 @@
     "build": "tsc",
     "start": "node dist/src/server.js",
     "test": "node --test backend/test/*.test.ts",
-    "test:db": "node backend/src/teste-db.ts"
+    "test:db": "node backend/src/teste-db.ts",
+    "db:test:up": "docker compose -p fincontrol-test --env-file .env.test -f compose.test.yaml up -d --wait --wait-timeout 60",
+    "db:test:check": "node --env-file=.env.test backend/test/integration/verificarBanco.ts",
+    "db:test:down": "docker compose -p fincontrol-test --env-file .env.test -f compose.test.yaml down"
   },
   "keywords": [],
   "author": "",
