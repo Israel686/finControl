@@ -13,6 +13,7 @@
     "build": "tsc",
     "start": "node dist/src/server.js",
     "test": "node --test backend/test/*.test.ts",
+    "test:integration": "node --env-file=.env.test --test --test-concurrency=1 backend/test/integration/*.test.ts",
     "test:db": "node backend/src/teste-db.ts",
     "db:test:up": "docker compose -p fincontrol-test --env-file .env.test -f compose.test.yaml up -d --wait --wait-timeout 60",
     "db:test:check": "node --env-file=.env.test backend/test/integration/verificarBanco.ts",

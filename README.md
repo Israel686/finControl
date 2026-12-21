@@ -56,8 +56,25 @@ Para começar com tabelas vazias, execute `db:test:down` antes de `db:test:up`. 
 - `npm test` continua executando a suíte com dados simulados e sem Docker.
 - `npm run test:db` testa a conexão configurada para a aplicação no ambiente normal.
 - `npm run db:test:check` usa o [ambiente de integração](backend/test/integration/setup.ts) para conectar ao banco descartável. O comando falha se o container estiver desligado, a senha estiver incorreta ou o banco não tiver a identificação esperada.
+- `npm run test:integration` executa as rotas com Fastify e consultas reais no PostgreSQL descartável.
 
 Os comandos do Compose não alteram o destino do `npm run dev`. A verificação de infraestrutura não executa o CRUD das rotas.
+
+### Testes de integração
+
+Com o Docker Desktop ativo e o arquivo `.env.test` configurado, execute os três comandos abaixo na raiz do projeto.
+
+```bash
+npm run db:test:up
+npm run test:integration
+npm run db:test:down
+```
+
+O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run dev`. Os testes conferem as listagens vazias, o cadastro de categorias, o CRUD de movimentações e a rejeição de categorias inexistentes. Também verificam os centavos, a data de 29 de fevereiro e a chave estrangeira diretamente no banco.
+
+Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa as duas tabelas. Os IDs podem continuar crescendo entre os testes.
+
+Se a suíte encontrar registros antes de um cenário, ela o interrompe sem limpar esses registros. Confira o conteúdo antes de executar `db:test:down`, pois encerrar o container descarta tudo. Para repetir os testes na mesma base, rode `npm run test:integration` novamente antes de encerrar o container.
 
 ## Exemplo de uso
 
