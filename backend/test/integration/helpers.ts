@@ -1,9 +1,20 @@
+import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { abrirBancoTeste } from "./setup.ts";
 
 // O pool precisa apontar para o container antes de carregar as rotas.
 export const pool = await abrirBancoTeste();
 export const { app } = await import("../../src/app.ts");
+
+export async function cadastrarCategoria(nome: string) {
+    const resposta = await app.inject({
+        method: "POST", url: "/categorias", payload: { nome }
+    });
+    assert.equal(resposta.statusCode, 201);
+    const categoria = resposta.json<{ id: number; nome: string }>();
+    assert.ok(Number.isInteger(categoria.id) && categoria.id > 0);
+    return categoria;
+}
 
 after(async () => {
     try {
