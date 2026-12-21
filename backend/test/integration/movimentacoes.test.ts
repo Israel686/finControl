@@ -80,3 +80,32 @@ testeComBanco("PUT com categoria inexistente retorna 404 e preserva o registro o
     assert.equal(resposta.json().message, "Categoria não cadastrada");
     assert.deepEqual(await listarMovimentacoes(), [compra]);
 });
+
+testeComBanco("preserva centavos e o último dia de fevereiro de um ano bissexto", async () => {
+    const categoria = await cadastrarCategoria("Alimentação");
+    const compra = await cadastrarMovimentacao({
+        ...despesa, valor: 0.29, data: "2024-02-29", categoria_id: categoria.id
+    });
+
+    // DATE é lido à meia-noite local pelo pg e serializado em UTC pelo Fastify.
+    assert.equal(compra.data, new Date(2024, 1, 29).toISOString());
+    assert.equal(compra.valor, "0.29");
+    const gravado = await pool.query(
+        "SELECT valor, to_char(data, 'YYYY-MM-DD') AS dia FROM movimentacoes WHERE id = $1",
+        [compra.id]
+    );
+    assert.deepEqual(gravado.rows, [{ valor: "0.29", dia: "2024-02-29" }]);
+    assert.deepEqual(await listarMovimentacoes(), [compra]);
+});
+
+testeComBanco("o PostgreSQL rejeita uma categoria inexistente mesmo sem passar pelo serviço", async () => {
+    await assert.rejects(
+        pool.query(
+            `INSERT INTO movimentacoes (nome, valor, tipo, data, categoria_id)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [despesa.nome, despesa.valor, despesa.tipo, despesa.data, 1]
+        ),
+        { code: "23503", constraint: "movimentacoes_categoria_id_fkey" }
+    );
+    assert.deepEqual(await listarMovimentacoes(), []);
+});
