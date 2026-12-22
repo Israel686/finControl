@@ -18,7 +18,7 @@ Se ainda não tiver um `.env`, copie [.env.example](.env.example) para `.env` na
 
 O [schema de ambiente](backend/src/config/envSchema.ts) verifica as variáveis antes de criar o pool ou abrir a porta HTTP. Se uma variável estiver inválida, a inicialização para e informa o nome do campo. Por exemplo, `PORT=` é inválido. Remova a linha para usar a porta padrão.
 
-A validação verifica o formato dos dados. Para confirmar a conexão, execute `npm run test:db`. O banco precisa ter as tabelas `categorias` e `movimentacoes` já criadas para utilizar as rotas. Ainda não há migrations no projeto.
+A validação verifica o formato dos dados. Para confirmar a conexão, execute `npm run test:db`. Antes de usar as rotas, siga as instruções de [preparação do banco](#preparação-do-banco-com-prisma) para o seu caso.
 
 | Comando | Resultado |
 | --- | --- |
@@ -27,6 +27,45 @@ A validação verifica o formato dos dados. Para confirmar a conexão, execute `
 | `npm run typecheck` | Verifica os tipos. |
 | `npm test` | Verifica a configuração e as rotas com dados fictícios, sem precisar de `.env`, PostgreSQL ou servidor ativo. |
 | `npm run build` | Compila o projeto. Use `npm start` para executar a versão compilada. |
+| `npm run prisma:validate` | Verifica o modelo do Prisma. |
+| `npm run prisma:generate` | Gera o cliente TypeScript após mudanças no modelo. |
+| `npm run prisma:status` | Consulta o histórico de migrations do banco configurado. |
+
+## Preparação do banco com Prisma
+
+O [modelo do Prisma](prisma/schema.prisma) representa as tabelas atuais. Por exemplo, `Movimentacao.categoriaId` lê a coluna `movimentacoes.categoria_id`. O corpo de `POST /movimentacoes` continua usando `categoria_id`. Os serviços ainda usam SQL com `pg` e o [cliente Prisma](backend/src/dataBase/prisma.ts) reutiliza o mesmo pool.
+
+O `npm ci` gera o cliente em `backend/src/generated/prisma/`. Essa pasta é ignorada pelo Git. A [configuração do Prisma](prisma.config.ts) usa as mesmas variáveis `DB_*` da API. Confira o destino antes de executar qualquer comando de banco. Instalar as dependências e iniciar a API não aplicam migrations.
+
+### Banco existente com categorias e movimentações
+
+As rotas atuais funcionam sem registrar a migration inicial. Para começar a controlar o histórico de um banco existente, faça um backup e ensaie a restauração em outra base. Confira as contagens, os totais por tipo e os vínculos entre as tabelas na cópia.
+
+Compare a estrutura do banco com o modelo na versão inicial deste projeto. O comando abaixo apenas compara as estruturas. O código de saída 0 indica equivalência, 2 indica diferenças e 1 indica erro.
+
+```bash
+npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+```
+
+Confira também a [migration inicial](prisma/migrations/0_init/migration.sql), incluindo a geração dos IDs. Se houver diferenças, pare e investigue. Nunca use `prisma migrate reset` para corrigir uma base com dados úteis.
+
+Somente se a estrutura corresponder a `0_init` e o banco ainda estiver sem histórico do Prisma, registre a versão inicial como aplicada. Esse procedimento, chamado *baseline*, grava o histórico em `_prisma_migrations` sem executar os comandos de criação das tabelas. Ensaie na cópia antes de repetir no banco original.
+
+```bash
+npx prisma migrate resolve --applied 0_init
+npm run prisma:status
+```
+
+Confira novamente as contagens, os totais e os vínculos. Em bancos com histórico já registrado, basta consultar o status para identificar as migrations pendentes.
+
+### Banco novo e vazio
+
+Com o banco vazio já criado no PostgreSQL e as variáveis `DB_*` apontando para ele, aplique a migration para criar as tabelas e registrar o histórico.
+
+```bash
+npx prisma migrate deploy
+npm run prisma:status
+```
 
 ## PostgreSQL descartável para testes
 
@@ -41,7 +80,7 @@ npm run db:test:up
 npm run db:test:check
 ```
 
-O [SQL de inicialização](docker/postgres/init.sql) cria `categorias` e `movimentacoes` com IDs automáticos e chave estrangeira. A estrutura é exclusiva dos testes. O arquivo não contém dados pessoais e não deve ser aplicado no banco de desenvolvimento.
+O [SQL de inicialização](docker/postgres/init.sql) verifica o banco e o usuário de testes, executa o SQL de `0_init` e marca a base como descartável. O Compose monta esse SQL em modo de leitura. Esse fluxo dispensa a CLI do Prisma e não registra o histórico de migrations no container. Nunca aplique o script de testes no banco de desenvolvimento.
 
 **Os dados desaparecem quando o container para.** O Compose usa armazenamento temporário em memória (`tmpfs`). O comando abaixo encerra e remove o ambiente.
 
@@ -71,6 +110,8 @@ npm run db:test:down
 ```
 
 O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run dev`. Os testes conferem as listagens vazias, o cadastro de categorias, o CRUD de movimentações e a rejeição de categorias inexistentes. Também verificam os centavos, a data de 29 de fevereiro e a chave estrangeira diretamente no banco.
+
+O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
 
 Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa as duas tabelas. Os IDs podem continuar crescendo entre os testes.
 
