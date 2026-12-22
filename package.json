@@ -8,9 +8,13 @@
     "node": ">=22.18.0"
   },
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "nodemon --watch backend/src --ext ts --exec node backend/src/server.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
+    "prisma:validate": "prisma validate",
+    "prisma:generate": "prisma generate",
+    "prisma:status": "prisma migrate status",
     "start": "node dist/src/server.js",
     "test": "node --test backend/test/*.test.ts",
     "test:integration": "node --env-file=.env.test --test --test-concurrency=1 backend/test/integration/*.test.ts",
@@ -24,6 +28,8 @@
   "license": "ISC",
   "dependencies": {
     "@fastify/cors": "^11.3.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "dotenv": "^18.0.6",
     "fastify": "^5.12.5",
     "pg": "^8.23.1",
@@ -33,6 +39,7 @@
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "nodemon": "^3.1.14",
+    "prisma": "7.10.1",
     "typescript": "5.9"
   }
 }

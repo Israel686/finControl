@@ -8,19 +8,7 @@ BEGIN
     END IF;
 END $$;
 
-CREATE TABLE categorias (
-    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nome varchar(50) NOT NULL
-);
-
-CREATE TABLE movimentacoes (
-    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nome varchar(50) NOT NULL,
-    valor numeric(12, 2) NOT NULL,
-    tipo varchar(10) NOT NULL,
-    data date NOT NULL,
-    categoria_id integer NOT NULL REFERENCES categorias(id)
-);
+\i /opt/fincontrol/0_init.sql
 
 COMMENT ON DATABASE fincontrol_test IS 'fincontrol:docker-test';
 
