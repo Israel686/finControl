@@ -13,6 +13,12 @@ services:
       - /var/lib/postgresql
     volumes:
       - type: bind
+        source: ./prisma/migrations/0_init/migration.sql
+        target: /opt/fincontrol/0_init.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ./docker/postgres/init.sql
         target: /docker-entrypoint-initdb.d/01-init.sql
         read_only: true
