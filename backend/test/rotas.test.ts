@@ -8,10 +8,7 @@ import type { Categoria } from "../src/generated/prisma/client.ts";
 import type { DadosCategoria } from "../src/schemas/categoriasSchema.ts";
 import type { DadosMovimentacao } from "../src/schemas/movimentacoesSchema.ts";
 
-after(async () => {
-    await app.close();
-    await pool.end();
-});
+after(() => app.close());
 
 const dados: DadosMovimentacao = {
     nome: "Mercado",
