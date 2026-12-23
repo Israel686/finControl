@@ -16,13 +16,7 @@ export async function cadastrarCategoria(nome: string) {
     return categoria;
 }
 
-after(async () => {
-    try {
-        await app.close();
-    } finally {
-        await pool.end();
-    }
-});
+after(() => app.close());
 
 export function testeComBanco(nome: string, executar: () => Promise<void>) {
     return test(nome, async (t) => {

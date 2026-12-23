@@ -33,7 +33,11 @@ A validação verifica o formato dos dados. Para confirmar a conexão, execute `
 
 ## Preparação do banco com Prisma
 
-O [modelo do Prisma](prisma/schema.prisma) representa as tabelas atuais. Por exemplo, `Movimentacao.categoriaId` lê a coluna `movimentacoes.categoria_id`. O corpo de `POST /movimentacoes` continua usando `categoria_id`. Os serviços ainda usam SQL com `pg` e o [cliente Prisma](backend/src/dataBase/prisma.ts) reutiliza o mesmo pool.
+O [serviço de categorias](backend/src/services/categoriasService.ts) usa `prisma.categoria.findMany()` em `GET /categorias` e `prisma.categoria.create()` em `POST /categorias`. O controller valida e remove os espaços nas pontas do nome antes da gravação. Cada categoria continua tendo os campos `id` e `nome`.
+
+O [serviço de movimentações](backend/src/services/movimentacoesService.ts) continua usando consultas SQL com `pg`, inclusive para verificar se a categoria existe. O [cliente Prisma](backend/src/dataBase/prisma.ts) compartilha o pool de conexões com esse serviço. Ao executar `app.close()`, o Fastify desconecta o Prisma e depois encerra o pool.
+
+O [modelo do Prisma](prisma/schema.prisma) representa as tabelas atuais. Por exemplo, `Movimentacao.categoriaId` lê a coluna `movimentacoes.categoria_id`. O corpo de `POST /movimentacoes` continua usando `categoria_id`.
 
 O `npm ci` gera o cliente em `backend/src/generated/prisma/`. Essa pasta é ignorada pelo Git. A [configuração do Prisma](prisma.config.ts) usa as mesmas variáveis `DB_*` da API. Confira o destino antes de executar qualquer comando de banco. Instalar as dependências e iniciar a API não aplicam migrations.
 
@@ -92,7 +96,7 @@ Para começar com tabelas vazias, execute `db:test:down` antes de `db:test:up`. 
 
 ### Qual comando usar?
 
-- `npm test` continua executando a suíte com dados simulados e sem Docker.
+- `npm test` simula os métodos do Prisma para categorias e `pool.query` para movimentações, sem precisar de Docker.
 - `npm run test:db` testa a conexão configurada para a aplicação no ambiente normal.
 - `npm run db:test:check` usa o [ambiente de integração](backend/test/integration/setup.ts) para conectar ao banco descartável. O comando falha se o container estiver desligado, a senha estiver incorreta ou o banco não tiver a identificação esperada.
 - `npm run test:integration` executa as rotas com Fastify e consultas reais no PostgreSQL descartável.
@@ -109,7 +113,7 @@ npm run test:integration
 npm run db:test:down
 ```
 
-O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run dev`. Os testes conferem as listagens vazias, o cadastro de categorias, o CRUD de movimentações e a rejeição de categorias inexistentes. Também verificam os centavos, a data de 29 de fevereiro e a chave estrangeira diretamente no banco.
+O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run dev`. Os [testes de categorias](backend/test/integration/categorias.test.ts) conferem os limites do nome e verificam se a listagem inclui tanto uma categoria inserida por SQL quanto as criadas pela API. A suíte também cobre as listagens vazias, o CRUD de movimentações, as categorias inexistentes, os centavos, a data de 29 de fevereiro e a chave estrangeira.
 
 O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
 
