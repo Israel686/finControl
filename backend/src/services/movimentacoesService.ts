@@ -1,4 +1,6 @@
 import pool from "../dataBase/db.ts";
+import { prisma } from "../dataBase/prisma.ts";
+import type { Movimentacao as RegistroPrisma } from "../generated/prisma/client.ts";
 import { AppError } from "../errors/AppError.ts";
 import type { DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
 
@@ -35,12 +37,18 @@ export async function novaMovimentacao(move: DadosMovimentacao) {
     return resultado.rows[0];
 }
 
-export async function todasMovimentacoes() {
-    const resultado = await pool.query<Movimentacao>(
-        "SELECT * FROM movimentacoes"
-    );
+function formatarMovimentacao({ valor, data, categoriaId, ...campos }: RegistroPrisma) {
+    // O Prisma lê DATE em UTC. A API representa o dia à meia-noite do servidor.
+    const [dia] = data.toISOString().split("T");
+    return {
+        ...campos, valor: valor.toFixed(2), data: new Date(dia + "T00:00:00"),
+        categoria_id: categoriaId
+    };
+}
 
-    return resultado.rows;
+export async function todasMovimentacoes() {
+    const registros = await prisma.movimentacao.findMany();
+    return registros.map(formatarMovimentacao);
 }
 
 export async function removerMovimentacao(move: { id: number }) {

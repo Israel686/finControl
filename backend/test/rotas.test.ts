@@ -4,7 +4,7 @@ import "./ambienteSimulado.ts";
 import { app } from "../src/app.ts";
 import pool from "../src/dataBase/db.ts";
 import { prisma } from "../src/dataBase/prisma.ts";
-import type { Categoria } from "../src/generated/prisma/client.ts";
+import { Prisma, type Categoria, type Movimentacao } from "../src/generated/prisma/client.ts";
 import type { DadosCategoria } from "../src/schemas/categoriasSchema.ts";
 import type { DadosMovimentacao } from "../src/schemas/movimentacoesSchema.ts";
 
@@ -23,9 +23,21 @@ const registro = {
     ...dados,
     id: 10,
     valor: "35.00",
-    data: new Date("2026-11-05T03:00:00.000Z")
+    data: new Date(2026, 10, 5)
 };
 const movimentacaoJSON = { ...registro, data: registro.data.toISOString() };
+const registroPrisma: Movimentacao = {
+    id: registro.id, nome: dados.nome, tipo: dados.tipo, valor: new Prisma.Decimal(dados.valor),
+    data: new Date(dados.data), categoriaId: dados.categoria_id
+};
+
+function simularListagem(t: TestContext, registros: Movimentacao[] = []) {
+    const { findMany } = prisma.movimentacao;
+    const listar = t.mock.fn(async () => registros);
+    Object.assign(prisma.movimentacao, { findMany: listar });
+    t.after(() => { Object.assign(prisma.movimentacao, { findMany }); });
+    return listar;
+}
 
 function simularCategorias(t: TestContext) {
     // O Prisma cria os métodos dinamicamente, por isso t.mock.method não os encontra.
@@ -55,7 +67,7 @@ function simularCategoriaExistente(t: TestContext, operacao: "INSERT" | "UPDATE"
 
 test("listagens vazias retornam 200 e um array vazio", async (t) => {
     const { listar } = simularCategorias(t);
-    t.mock.method(pool, "query", async () => ({ rows: [] }));
+    simularListagem(t);
     for (const url of ["/categorias", "/movimentacoes"]) {
         const resposta = await app.inject({ method: "GET", url });
         assert.equal(resposta.statusCode, 200);
@@ -65,7 +77,7 @@ test("listagens vazias retornam 200 e um array vazio", async (t) => {
 });
 
 test("falha inesperada do banco retorna 500 sem expor detalhes internos", async (t) => {
-    t.mock.method(pool, "query", async () => {
+    simularListagem(t).mock.mockImplementation(async () => {
         throw Object.assign(new Error("Falha interna em SELECT * FROM movimentacoes"), {
             code: "42P01",
             detail: "Informação privada do banco"
@@ -164,8 +176,8 @@ test("criar categoria remove espaços nas pontas e retorna 201", async (t) => {
 });
 
 test("listar movimentações retorna todos os registros com valor e data serializados", async (t) => {
-    const outra = { ...registro, id: 11, nome: "Transporte", valor: "12.50" };
-    t.mock.method(pool, "query", async () => ({ rows: [registro, outra] }));
+    const outra = { ...registroPrisma, id: 11, nome: "Transporte", valor: new Prisma.Decimal("12.50") };
+    simularListagem(t, [registroPrisma, outra]);
 
     const resposta = await app.inject({ method: "GET", url: "/movimentacoes" });
 
