@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import "./ambienteSimulado.ts";
 import { app } from "../src/app.ts";
-import pool from "../src/dataBase/db.ts";
 import { prisma } from "../src/dataBase/prisma.ts";
-import type { Categoria } from "../src/generated/prisma/client.ts";
+import { Prisma, type Categoria, type Movimentacao } from "../src/generated/prisma/client.ts";
 import type { DadosCategoria } from "../src/schemas/categoriasSchema.ts";
 import type { DadosMovimentacao } from "../src/schemas/movimentacoesSchema.ts";
 
@@ -18,14 +17,21 @@ const dados: DadosMovimentacao = {
     categoria_id: 2
 };
 
-// O pg devolve NUMERIC como texto e DATE como Date. O Fastify serializa a data.
-const registro = {
-    ...dados,
-    id: 10,
-    valor: "35.00",
-    data: new Date("2026-11-05T03:00:00.000Z")
+const movimentacaoJSON = {
+    ...dados, id: 10, valor: "35.00", data: new Date(2026, 10, 5).toISOString()
 };
-const movimentacaoJSON = { ...registro, data: registro.data.toISOString() };
+const registroPrisma: Movimentacao = {
+    id: movimentacaoJSON.id, nome: dados.nome, tipo: dados.tipo, valor: new Prisma.Decimal(dados.valor),
+    data: new Date(dados.data), categoriaId: dados.categoria_id
+};
+
+function simularListagem(t: TestContext, registros: Movimentacao[] = []) {
+    const { findMany } = prisma.movimentacao;
+    const listar = t.mock.fn(async () => registros);
+    Object.assign(prisma.movimentacao, { findMany: listar });
+    t.after(() => { Object.assign(prisma.movimentacao, { findMany }); });
+    return listar;
+}
 
 function simularCategorias(t: TestContext) {
     // O Prisma cria os métodos dinamicamente, por isso t.mock.method não os encontra.
@@ -42,20 +48,30 @@ function simularCategorias(t: TestContext) {
     return { listar, criar };
 }
 
-function simularCategoriaExistente(t: TestContext, operacao: "INSERT" | "UPDATE", linhas: typeof registro[]) {
-    return t.mock.method(pool, "query", async (sql: string, valores: unknown[]) => {
-        if (sql.startsWith("SELECT")) {
-            assert.deepEqual(valores, [dados.categoria_id]);
-            return { rows: [{ id: dados.categoria_id }] };
-        }
-        assert.ok(sql.startsWith(operacao));
-        return { rows: linhas };
+function simularEscrita(t: TestContext) {
+    const { findUnique } = prisma.categoria;
+    const { create, update, delete: removerOriginal } = prisma.movimentacao;
+    const buscarCategoria = t.mock.fn(async (_args: Prisma.CategoriaFindUniqueArgs): Promise<{ id: number } | null> => ({ id: 2 }));
+    const criar = t.mock.fn(async (_args: Prisma.MovimentacaoCreateArgs) => registroPrisma);
+    const alterar = t.mock.fn(async (_args: Prisma.MovimentacaoUpdateArgs) => registroPrisma);
+    const remover = t.mock.fn(async (_args: Prisma.MovimentacaoDeleteArgs) => registroPrisma);
+
+    Object.assign(prisma.categoria, { findUnique: buscarCategoria });
+    Object.assign(prisma.movimentacao, { create: criar, update: alterar, delete: remover });
+    t.after(() => {
+        Object.assign(prisma.categoria, { findUnique });
+        Object.assign(prisma.movimentacao, { create, update, delete: removerOriginal });
     });
+    return { buscarCategoria, criar, alterar, remover };
+}
+
+function falharComCodigo(code: string): never {
+    throw new Prisma.PrismaClientKnownRequestError("Detalhe interno", { code, clientVersion: Prisma.prismaVersion.client });
 }
 
 test("listagens vazias retornam 200 e um array vazio", async (t) => {
     const { listar } = simularCategorias(t);
-    t.mock.method(pool, "query", async () => ({ rows: [] }));
+    simularListagem(t);
     for (const url of ["/categorias", "/movimentacoes"]) {
         const resposta = await app.inject({ method: "GET", url });
         assert.equal(resposta.statusCode, 200);
@@ -65,7 +81,7 @@ test("listagens vazias retornam 200 e um array vazio", async (t) => {
 });
 
 test("falha inesperada do banco retorna 500 sem expor detalhes internos", async (t) => {
-    t.mock.method(pool, "query", async () => {
+    simularListagem(t).mock.mockImplementation(async () => {
         throw Object.assign(new Error("Falha interna em SELECT * FROM movimentacoes"), {
             code: "42P01",
             detail: "Informação privada do banco"
@@ -97,7 +113,7 @@ test("um status 4xx em uma exceção desconhecida não torna a mensagem pública
 });
 
 test("JSON malformado retorna 400 antes de chegar ao controller", async (t) => {
-    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { buscarCategoria, criar } = simularEscrita(t);
     const resposta = await app.inject({
         method: "POST", url: "/movimentacoes",
         headers: { "content-type": "application/json" },
@@ -106,7 +122,8 @@ test("JSON malformado retorna 400 antes de chegar ao controller", async (t) => {
 
     assert.equal(resposta.statusCode, 400);
     assert.equal(resposta.json().code, "FST_ERR_CTP_INVALID_JSON_BODY");
-    assert.equal(consulta.mock.callCount(), 0);
+    assert.equal(buscarCategoria.mock.callCount(), 0);
+    assert.equal(criar.mock.callCount(), 0);
 });
 
 test("tipo de conteúdo não suportado preserva o 415 do Fastify", async (t) => {
@@ -124,7 +141,7 @@ test("tipo de conteúdo não suportado preserva o 415 do Fastify", async (t) => 
 
 test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t) => {
     const { criar } = simularCategorias(t);
-    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { buscarCategoria, remover, alterar } = simularEscrita(t);
     const categoria = await app.inject({
         method: "POST", url: "/categorias", payload: { nome: "   " }
     });
@@ -138,7 +155,9 @@ test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t)
     assert.equal(excluir.statusCode, 400);
     const editar = await app.inject({ method: "PUT", url: "/movimentacoes/0", payload: dados });
     assert.equal(editar.statusCode, 400);
-    assert.equal(consulta.mock.callCount(), 0);
+    assert.equal(buscarCategoria.mock.callCount(), 0);
+    assert.equal(remover.mock.callCount(), 0);
+    assert.equal(alterar.mock.callCount(), 0);
 });
 
 test("POST de categorias identifica nome ausente, inválido ou longo sem consultar o banco", async (t) => {
@@ -164,8 +183,8 @@ test("criar categoria remove espaços nas pontas e retorna 201", async (t) => {
 });
 
 test("listar movimentações retorna todos os registros com valor e data serializados", async (t) => {
-    const outra = { ...registro, id: 11, nome: "Transporte", valor: "12.50" };
-    t.mock.method(pool, "query", async () => ({ rows: [registro, outra] }));
+    const outra = { ...registroPrisma, id: 11, nome: "Transporte", valor: new Prisma.Decimal("12.50") };
+    simularListagem(t, [registroPrisma, outra]);
 
     const resposta = await app.inject({ method: "GET", url: "/movimentacoes" });
 
@@ -177,7 +196,7 @@ test("listar movimentações retorna todos os registros com valor e data seriali
 });
 
 test("criar movimentação com categoria existente retorna 201 e o registro criado", async (t) => {
-    const consulta = simularCategoriaExistente(t, "INSERT", [registro]);
+    const { buscarCategoria, criar } = simularEscrita(t);
 
     const resposta = await app.inject({
         method: "POST", url: "/movimentacoes", payload: { ...dados, nome: "  Mercado  " }
@@ -185,14 +204,15 @@ test("criar movimentação com categoria existente retorna 201 e o registro cria
 
     assert.equal(resposta.statusCode, 201);
     assert.deepEqual(resposta.json(), movimentacaoJSON);
-    assert.equal(consulta.mock.callCount(), 2);
-    assert.deepEqual(consulta.mock.calls[1].arguments[1], [
-        dados.nome, dados.valor, dados.tipo, dados.data, dados.categoria_id
-    ]);
+    assert.deepEqual(buscarCategoria.mock.calls[0].arguments, [{ where: { id: 2 }, select: { id: true } }]);
+    assert.deepEqual(criar.mock.calls[0].arguments, [{ data: {
+        nome: dados.nome, tipo: dados.tipo, valor: dados.valor,
+        data: new Date(dados.data), categoriaId: dados.categoria_id
+    } }]);
 });
 
 test("POST rejeita campos inválidos antes de consultar a categoria", async (t) => {
-    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { buscarCategoria, criar } = simularEscrita(t);
     const casos = [
         { valor: -10 }, { valor: 0 }, { valor: "35" }, { valor: 0.001 },
         { valor: 10_000_000_000 }, { nome: "  " }, { nome: "a".repeat(51) },
@@ -207,11 +227,13 @@ test("POST rejeita campos inválidos antes de consultar a categoria", async (t) 
         assert.equal(resposta.statusCode, 400, JSON.stringify(invalido));
         assert.equal(resposta.json().erros[0].campo, Object.keys(invalido)[0]);
     }
-    assert.equal(consulta.mock.callCount(), 0);
+    assert.equal(buscarCategoria.mock.callCount(), 0);
+    assert.equal(criar.mock.callCount(), 0);
 });
 
 test("categoria inexistente impede a criação da movimentação", async (t) => {
-    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { buscarCategoria, criar } = simularEscrita(t);
+    buscarCategoria.mock.mockImplementation(async () => null);
     const resposta = await app.inject({ method: "POST", url: "/movimentacoes", payload: dados });
     assert.equal(resposta.statusCode, 404);
     assert.deepEqual(resposta.json(), {
@@ -219,11 +241,11 @@ test("categoria inexistente impede a criação da movimentação", async (t) => 
         error: "Not Found",
         message: "Categoria não cadastrada"
     });
-    assert.equal(consulta.mock.callCount(), 1);
+    assert.equal(criar.mock.callCount(), 0);
 });
 
 test("PUT e DELETE rejeitam IDs fora do formato ou do limite da coluna", async (t) => {
-    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { buscarCategoria, remover, alterar } = simularEscrita(t);
     for (const id of ["1e2", "0x10", "1.5", "-1", "2147483648"]) {
         const url = `/movimentacoes/${id}`;
         for (const method of ["PUT", "DELETE"] as const) {
@@ -232,11 +254,13 @@ test("PUT e DELETE rejeitam IDs fora do formato ou do limite da coluna", async (
             assert.equal(resposta.json().erros[0].campo, "id");
         }
     }
-    assert.equal(consulta.mock.callCount(), 0);
+    assert.equal(buscarCategoria.mock.callCount(), 0);
+    assert.equal(remover.mock.callCount(), 0);
+    assert.equal(alterar.mock.callCount(), 0);
 });
 
 test("PUT informa todos os campos inválidos e exige a movimentação completa", async (t) => {
-    const consulta = t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { buscarCategoria, alterar } = simularEscrita(t);
     const resposta = await app.inject({
         method: "PUT", url: "/movimentacoes/10",
         payload: { nome: "  ", valor: -1, tipo: "receita", categoria_id: 2 }
@@ -244,25 +268,28 @@ test("PUT informa todos os campos inválidos e exige a movimentação completa",
     assert.equal(resposta.statusCode, 400);
     const campos = resposta.json().erros.map((erro: { campo: string }) => erro.campo);
     assert.deepEqual(campos.sort(), ["data", "nome", "valor"]);
-    assert.equal(consulta.mock.callCount(), 0);
+    assert.equal(buscarCategoria.mock.callCount(), 0);
+    assert.equal(alterar.mock.callCount(), 0);
 });
 
 test("atualização usa o ID numérico da URL mesmo se o corpo contiver outro ID", async (t) => {
-    t.mock.method(pool, "query", async (sql: string, valores: unknown[]) => {
-        if (sql.startsWith("SELECT")) return { rows: [{ id: 2 }] };
-        assert.equal(valores[0], "Salário");
-        return { rows: [{ ...dados, id: valores.at(-1) }] };
-    });
+    const { alterar } = simularEscrita(t);
     const resposta = await app.inject({
         method: "PUT", url: "/movimentacoes/10",
         payload: { ...dados, nome: "  Salário  ", tipo: "receita", id: 99 }
     });
     assert.equal(resposta.statusCode, 200);
-    assert.equal(resposta.json().id, 10);
+    assert.deepEqual(alterar.mock.calls[0].arguments, [{
+        where: { id: 10 }, data: {
+            nome: "Salário", tipo: "receita", valor: dados.valor,
+            data: new Date(dados.data), categoriaId: dados.categoria_id
+        }
+    }]);
 });
 
 test("atualizar movimentação inexistente com categoria válida retorna 404", async (t) => {
-    const consulta = simularCategoriaExistente(t, "UPDATE", []);
+    const { alterar } = simularEscrita(t);
+    alterar.mock.mockImplementation(async () => falharComCodigo("P2025"));
 
     const resposta = await app.inject({
         method: "PUT", url: "/movimentacoes/10", payload: dados
@@ -270,26 +297,34 @@ test("atualizar movimentação inexistente com categoria válida retorna 404", a
 
     assert.equal(resposta.statusCode, 404);
     assert.equal(resposta.json().message, "Movimentação não encontrada");
-    assert.equal(consulta.mock.callCount(), 2);
 });
 
 test("excluir movimentação pelo ID da URL retorna 200 e o registro removido", async (t) => {
-    const consulta = t.mock.method(pool, "query", async (sql: string, valores: unknown[]) => {
-        assert.ok(sql.startsWith("DELETE"));
-        assert.deepEqual(valores, [registro.id]);
-        return { rows: [registro] };
-    });
+    const { remover } = simularEscrita(t);
 
     const resposta = await app.inject({ method: "DELETE", url: "/movimentacoes/10" });
 
     assert.equal(resposta.statusCode, 200);
     assert.deepEqual(resposta.json(), movimentacaoJSON);
-    assert.equal(consulta.mock.callCount(), 1);
+    assert.deepEqual(remover.mock.calls[0].arguments, [{ where: { id: 10 } }]);
 });
 
 test("excluir movimentação inexistente retorna 404", async (t) => {
-    t.mock.method(pool, "query", async () => ({ rows: [] }));
+    const { remover } = simularEscrita(t);
+    remover.mock.mockImplementation(async () => falharComCodigo("P2025"));
     const resposta = await app.inject({ method: "DELETE", url: "/movimentacoes/10" });
     assert.equal(resposta.statusCode, 404);
     assert.equal(resposta.json().message, "Movimentação não encontrada");
+});
+
+test("categoria removida durante a gravação resulta em 404 no POST e no PUT", async (t) => {
+    const { criar, alterar } = simularEscrita(t);
+    criar.mock.mockImplementation(async () => falharComCodigo("P2003"));
+    alterar.mock.mockImplementation(async () => falharComCodigo("P2003"));
+    for (const method of ["POST", "PUT"] as const) {
+        const url = method === "POST" ? "/movimentacoes" : "/movimentacoes/10";
+        const resposta = await app.inject({ method, url, payload: dados });
+        assert.equal(resposta.statusCode, 404);
+        assert.equal(resposta.json().message, "Categoria não cadastrada");
+    }
 });

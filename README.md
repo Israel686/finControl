@@ -35,7 +35,7 @@ A validação verifica o formato dos dados. Para confirmar a conexão, execute `
 
 O [serviço de categorias](backend/src/services/categoriasService.ts) usa `prisma.categoria.findMany()` em `GET /categorias` e `prisma.categoria.create()` em `POST /categorias`. O controller valida e remove os espaços nas pontas do nome antes da gravação. Cada categoria continua tendo os campos `id` e `nome`.
 
-O [serviço de movimentações](backend/src/services/movimentacoesService.ts) continua usando consultas SQL com `pg`, inclusive para verificar se a categoria existe. O [cliente Prisma](backend/src/dataBase/prisma.ts) compartilha o pool de conexões com esse serviço. Ao executar `app.close()`, o Fastify desconecta o Prisma e depois encerra o pool.
+O [serviço de movimentações](backend/src/services/movimentacoesService.ts) usa `findMany`, `create`, `update` e `delete` do Prisma. Antes de criar ou alterar uma movimentação, consulta a categoria por ID. O [cliente Prisma](backend/src/dataBase/prisma.ts) usa o pool de conexões do `pg`. Ao executar `app.close()`, o Fastify desconecta o Prisma e depois encerra o pool.
 
 O [modelo do Prisma](prisma/schema.prisma) representa as tabelas atuais. Por exemplo, `Movimentacao.categoriaId` lê a coluna `movimentacoes.categoria_id`. O corpo de `POST /movimentacoes` continua usando `categoria_id`.
 
@@ -96,7 +96,7 @@ Para começar com tabelas vazias, execute `db:test:down` antes de `db:test:up`. 
 
 ### Qual comando usar?
 
-- `npm test` simula os métodos do Prisma para categorias e `pool.query` para movimentações, sem precisar de Docker.
+- `npm test` simula os métodos do Prisma para categorias e movimentações, sem precisar de Docker.
 - `npm run test:db` testa a conexão configurada para a aplicação no ambiente normal.
 - `npm run db:test:check` usa o [ambiente de integração](backend/test/integration/setup.ts) para conectar ao banco descartável. O comando falha se o container estiver desligado, a senha estiver incorreta ou o banco não tiver a identificação esperada.
 - `npm run test:integration` executa as rotas com Fastify e consultas reais no PostgreSQL descartável.
@@ -170,7 +170,7 @@ Com a categoria cadastrada, a resposta é 201 com o registro criado.
 }
 ```
 
-O exemplo usa os valores simulados nos testes. Na entrada, envie `valor` como número e `data` como texto no formato `AAAA-MM-DD`. Na leitura, o driver devolve `NUMERIC` como texto e `DATE` como objeto `Date`. O JSON traz a data em UTC. A quantidade de casas decimais depende da coluna e o horário pode variar conforme o fuso do servidor.
+O exemplo usa os valores simulados nos testes. Na entrada, envie `valor` como número e `data` como texto no formato `AAAA-MM-DD`. Na resposta, o serviço formata `valor` como texto com duas casas decimais, como `"35.00"`. A data representa a meia-noite do dia informado no fuso do servidor e aparece em UTC no JSON.
 
 ### Consultar, editar e excluir
 
