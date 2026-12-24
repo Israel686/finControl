@@ -27,6 +27,31 @@ async function listarMovimentacoes() {
     return resposta.json<MovimentoJSON[]>();
 }
 
+testeComBanco("GET preserva o formato de uma movimentação já existente no banco", async () => {
+    const categoria = await cadastrarCategoria("Alimentação");
+    const { rows } = await pool.query<{ id: number }>(
+        `INSERT INTO movimentacoes (nome, valor, tipo, data, categoria_id)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        ["Mercado", "9999999999.90", "despesa", "2024-02-29", categoria.id]
+    );
+    assert.deepEqual(await listarMovimentacoes(), [{
+        id: rows[0].id, nome: "Mercado", valor: "9999999999.90", tipo: "despesa",
+        data: new Date(2024, 1, 29).toISOString(), categoria_id: categoria.id
+    }]);
+});
+
+testeComBanco("PUT e DELETE com movimentação inexistente retornam 404", async () => {
+    const categoria = await cadastrarCategoria("Alimentação");
+    for (const method of ["PUT", "DELETE"] as const) {
+        const resposta = await app.inject({
+            method, url: "/movimentacoes/1",
+            payload: method === "PUT" ? { ...despesa, categoria_id: categoria.id } : undefined
+        });
+        assert.equal(resposta.statusCode, 404);
+        assert.equal(resposta.json().message, "Movimentação não encontrada");
+    }
+});
+
 testeComBanco("cria receita e despesa, altera e exclui somente a despesa", async () => {
     const mercado = await cadastrarCategoria("Alimentação");
     const trabalho = await cadastrarCategoria("Trabalho");
