@@ -1,17 +1,17 @@
-import pool from "./dataBase/db.ts";
+import { encerrarConexoes, prisma } from "./dataBase/prisma.ts";
 
 async function testarConexao() {
     try {
-        const resultado = await pool.query<{ now: Date }>("SELECT NOW()");
+        const resultado = await prisma.$queryRaw<{ now: Date }[]>`SELECT NOW()`;
 
         console.log("Conexão realizada com sucesso!");
-        console.log(resultado.rows);
+        console.log(resultado);
     } catch {
         console.error("Não foi possível conectar ao PostgreSQL. Verifique o banco e a configuração.");
         process.exitCode = 1;
     } finally {
-        await pool.end();
+        await encerrarConexoes();
     }
 }
 
-testarConexao();
+await testarConexao();

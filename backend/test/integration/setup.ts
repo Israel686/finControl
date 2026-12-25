@@ -1,3 +1,4 @@
+import type { Pool } from "pg";
 import { validarEnv } from "../../src/config/envSchema.ts";
 
 // Defina o destino antes de importar a aplicação, que cria o pool ao carregar.
@@ -10,9 +11,11 @@ const teste = validarEnv({
     DB_PASSWORD: process.env.TEST_DB_PASSWORD
 });
 
-Object.assign(process.env, teste);
+// Tanto o pool quanto a CLI devem ignorar o .env de desenvolvimento.
+Object.assign(process.env, teste, { DOTENV_PATH: ".env.test", DOTENV_OVERRIDE: "false" });
 
-export async function abrirBancoTeste() {
+// O banco recém-iniciado ainda não possui tabelas.
+export async function confirmarDestinoTeste() {
     const { default: pool } = await import("../../src/dataBase/db.ts");
     const { host, port, user, database } = pool.options;
     if (host !== teste.DB_HOST || port !== teste.DB_PORT ||
@@ -24,19 +27,43 @@ export async function abrirBancoTeste() {
         const resultado = await pool.query<{ pronto: boolean }>(`
             SELECT current_database() = $1
                AND current_user = $2
-               AND shobj_description(oid, 'pg_database') = 'fincontrol:docker-test'
-               AND to_regclass('public.categorias') IS NOT NULL
-               AND to_regclass('public.movimentacoes') IS NOT NULL AS pronto
+               AND shobj_description(oid, 'pg_database') = 'fincontrol:docker-test' AS pronto
             FROM pg_database
             WHERE datname = current_database()
         `, [teste.DB_NAME, teste.DB_USER]);
 
         if (!resultado.rows[0]?.pronto) {
-            throw new Error("Identificação ou tabelas do banco de testes ausentes.");
+            throw new Error("Identificação do banco de testes ausente.");
         }
         return pool;
     } catch {
         await pool.end();
         throw new Error("Não foi possível confirmar o banco de testes. Confira o Compose e a senha de teste.");
+    }
+}
+
+export async function conferirTabelas(pool: Pool) {
+    try {
+        const resultado = await pool.query<{ pronto: boolean }>(`
+            SELECT to_regclass('public.categorias') IS NOT NULL
+               AND to_regclass('public.movimentacoes') IS NOT NULL
+               AND to_regclass('public._prisma_migrations') IS NOT NULL AS pronto
+        `);
+        if (!resultado.rows[0]?.pronto) {
+            throw new Error("Tabelas ausentes.");
+        }
+    } catch {
+        throw new Error("Estrutura de testes indisponível. Execute npm run db:test:up.");
+    }
+}
+
+export async function abrirBancoTeste() {
+    const pool = await confirmarDestinoTeste();
+    try {
+        await conferirTabelas(pool);
+        return pool;
+    } catch (erro) {
+        await pool.end();
+        throw erro;
     }
 }

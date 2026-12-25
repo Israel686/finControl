@@ -22,7 +22,7 @@ A validação verifica o formato dos dados. Para confirmar a conexão, execute `
 
 | Comando | Resultado |
 | --- | --- |
-| `npm run test:db` | Confere a conexão com o PostgreSQL usando `SELECT NOW()`. |
+| `npm run test:db` | Executa `SELECT NOW()` com o Prisma e encerra o cliente e o pool. |
 | `npm run dev` | Inicia a API na porta configurada (por padrão, `http://localhost:3333`) e reinicia ao salvar arquivos TypeScript. |
 | `npm run typecheck` | Verifica os tipos. |
 | `npm test` | Verifica a configuração e as rotas com dados fictícios, sem precisar de `.env`, PostgreSQL ou servidor ativo. |
@@ -77,14 +77,18 @@ O [Compose de testes](compose.test.yaml) inicia somente um PostgreSQL 18, no pro
 
 1. Inicie o Docker Desktop com containers Linux e confira se a porta 5433 está livre.
 2. Na primeira execução, copie [.env.test.example](.env.test.example) para `.env.test` na raiz, se o arquivo ainda não existir. Preencha `TEST_DB_PASSWORD` com uma senha exclusiva de teste. Use letras e números para evitar diferenças de interpretação entre Node e Compose. O Git ignora esse arquivo.
-3. Na raiz, execute os comandos abaixo. O primeiro aguarda o PostgreSQL ficar disponível. O segundo conecta pelo driver da aplicação e confirma o destino, o usuário, a identificação do banco e as duas tabelas.
+3. Na raiz, execute os comandos abaixo. O primeiro inicia o container, aguarda o PostgreSQL e aplica as migrations pendentes. O segundo repete a verificação sem alterar o banco.
 
 ```bash
 npm run db:test:up
 npm run db:test:check
 ```
 
-O [SQL de inicialização](docker/postgres/init.sql) verifica o banco e o usuário de testes, executa o SQL de `0_init` e marca a base como descartável. O Compose monta esse SQL em modo de leitura. Esse fluxo dispensa a CLI do Prisma e não registra o histórico de migrations no container. Nunca aplique o script de testes no banco de desenvolvimento.
+O [SQL de inicialização](docker/postgres/init.sql) verifica o nome do banco e o usuário, depois marca a base como descartável. Nunca aplique esse script no banco de desenvolvimento.
+
+Antes de executar `prisma migrate deploy`, o [script de preparação](backend/test/integration/verificarBanco.ts) confirma o endereço, a porta, o usuário, o banco e o marcador de testes. A CLI local usa o mesmo destino de testes e a senha de `.env.test`. O Prisma aplica as migrations de [prisma/migrations](prisma/migrations) e registra cada uma em `_prisma_migrations`. Ao final, o script verifica as tabelas e executa `prisma migrate status`.
+
+Se o container já estiver ativo e você adicionar uma migration, execute `npm run db:test:migrate`. Repetir o comando com o histórico em dia preserva os registros. Para testar o container, use os comandos `db:test:*`. Executar a CLI do Prisma diretamente na raiz pode apontar para o banco de desenvolvimento.
 
 **Os dados desaparecem quando o container para.** O Compose usa armazenamento temporário em memória (`tmpfs`). O comando abaixo encerra e remove o ambiente.
 
@@ -98,7 +102,7 @@ Para começar com tabelas vazias, execute `db:test:down` antes de `db:test:up`. 
 
 - `npm test` simula os métodos do Prisma para categorias e movimentações, sem precisar de Docker.
 - `npm run test:db` testa a conexão configurada para a aplicação no ambiente normal.
-- `npm run db:test:check` usa o [ambiente de integração](backend/test/integration/setup.ts) para conectar ao banco descartável. O comando falha se o container estiver desligado, a senha estiver incorreta ou o banco não tiver a identificação esperada.
+- `npm run db:test:check` confirma o [destino de testes](backend/test/integration/setup.ts), as tabelas e o histórico. Se houver migrations pendentes, execute `npm run db:test:migrate` e verifique novamente.
 - `npm run test:integration` executa as rotas com Fastify e consultas reais no PostgreSQL descartável.
 
 Os comandos do Compose não alteram o destino do `npm run dev`. A verificação de infraestrutura não executa o CRUD das rotas.
@@ -115,7 +119,7 @@ npm run db:test:down
 
 O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run dev`. Os [testes de categorias](backend/test/integration/categorias.test.ts) conferem os limites do nome e verificam se a listagem inclui tanto uma categoria inserida por SQL quanto as criadas pela API. A suíte também cobre as listagens vazias, o CRUD de movimentações, as categorias inexistentes, os centavos, a data de 29 de fevereiro e a chave estrangeira.
 
-O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
+O [teste das migrations](backend/test/integration/migrations.test.ts) compara as pastas versionadas com o histórico do PostgreSQL e exige uma aplicação concluída por migration. O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
 
 Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa as duas tabelas. Os IDs podem continuar crescendo entre os testes.
 
