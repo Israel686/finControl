@@ -1,4 +1,4 @@
--- Estrutura inicial exclusiva do PostgreSQL descartável de testes.
+-- Identifique o banco descartável antes de permitir migrations e testes.
 BEGIN;
 
 DO $$
@@ -7,8 +7,6 @@ BEGIN
         RAISE EXCEPTION 'Inicialização permitida apenas no banco de testes';
     END IF;
 END $$;
-
-\i /opt/fincontrol/0_init.sql
 
 COMMENT ON DATABASE fincontrol_test IS 'fincontrol:docker-test';
 
