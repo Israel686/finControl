@@ -41,11 +41,28 @@ O [modelo do Prisma](prisma/schema.prisma) representa as tabelas atuais. Por exe
 
 O `npm ci` gera o cliente em `backend/src/generated/prisma/`. Essa pasta é ignorada pelo Git. A [configuração do Prisma](prisma.config.ts) usa as mesmas variáveis `DB_*` da API. Confira o destino antes de executar qualquer comando de banco. Instalar as dependências e iniciar a API não aplicam migrations.
 
+### Modelo de usuários
+
+A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela `usuarios` e o índice único de e-mail. As tabelas financeiras permanecem independentes. O cadastro e o login por HTTP serão implementados em etapas posteriores.
+
+| Campo no Prisma | Coluna | Regra |
+| --- | --- | --- |
+| `id` | `id` | Inteiro gerado pelo PostgreSQL. |
+| `nome` | `nome` | Texto obrigatório de até 100 caracteres. |
+| `email` | `email` | Texto obrigatório de até 254 caracteres. O índice rejeita valores iguais. |
+| `senhaHash` | `senha_hash` | Texto obrigatório reservado ao hash da senha. |
+| `criadoEm` | `criado_em` | O banco preenche a data de criação por padrão. |
+| `atualizadoEm` | `atualizado_em` | O Prisma preenche na criação e nas atualizações. |
+
+O modelo não normaliza o e-mail nem calcula o hash. O futuro serviço de cadastro deverá tratar esses dados antes de gravar o usuário e omitir `senhaHash` das respostas.
+
 ### Banco existente com categorias e movimentações
 
-As rotas atuais funcionam sem registrar a migration inicial. Para começar a controlar o histórico de um banco existente, faça um backup e ensaie a restauração em outra base. Confira as contagens, os totais por tipo e os vínculos entre as tabelas na cópia.
+Antes de alterar um banco com dados, faça um backup fora do repositório e ensaie a restauração em outra base. Confira os registros, os totais por tipo, as sequências de IDs e os vínculos entre as tabelas na cópia.
 
-Compare a estrutura do banco com o modelo na versão inicial deste projeto. O comando abaixo apenas compara as estruturas. O código de saída 0 indica equivalência, 2 indica diferenças e 1 indica erro.
+Consulte `npm run prisma:status`. Se `0_init` já estiver registrada, siga para [aplicação das migrations pendentes](#aplicação-das-migrations-pendentes).
+
+Para uma base antiga sem histórico, compare a estrutura com o modelo da versão que continha apenas `0_init`. Execute a comparação em uma cópia do projeto no commit `c5fb933` (PR #9), com o destino conferido. O modelo atual já inclui `usuarios`. O código de saída 0 indica equivalência, 2 indica diferenças e 1 indica erro.
 
 ```bash
 npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
@@ -60,15 +77,16 @@ npx prisma migrate resolve --applied 0_init
 npm run prisma:status
 ```
 
-Confira novamente as contagens, os totais e os vínculos. Em bancos com histórico já registrado, basta consultar o status para identificar as migrations pendentes.
+Confira novamente os dados. Volte à versão atual do projeto antes de aplicar as migrations seguintes.
 
-### Banco novo e vazio
+### Aplicação das migrations pendentes
 
-Com o banco vazio já criado no PostgreSQL e as variáveis `DB_*` apontando para ele, aplique a migration para criar as tabelas e registrar o histórico.
+Confira as variáveis `DB_*` e revise o SQL pendente. Em um banco vazio, o Prisma cria as três tabelas do projeto. Em uma base com `0_init` já registrada, a migration de usuários cria somente a nova tabela e seu índice. Ensaie primeiro na cópia restaurada quando houver dados existentes.
 
 ```bash
 npx prisma migrate deploy
 npm run prisma:status
+npm run prisma:generate
 ```
 
 ## PostgreSQL descartável para testes
@@ -121,7 +139,9 @@ O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run d
 
 O [teste das migrations](backend/test/integration/migrations.test.ts) compara as pastas versionadas com o histórico do PostgreSQL e exige uma aplicação concluída por migration. O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
 
-Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa as duas tabelas. Os IDs podem continuar crescendo entre os testes.
+Os [testes de usuários](backend/test/integration/usuarios.test.ts) usam o Prisma diretamente para conferir a criação de uma conta fictícia, as datas automáticas e a rejeição de e-mail duplicado.
+
+Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa `movimentacoes`, `categorias` e `usuarios`. Os IDs podem continuar crescendo entre os testes.
 
 Se a suíte encontrar registros antes de um cenário, ela o interrompe sem limpar esses registros. Confira o conteúdo antes de executar `db:test:down`, pois encerrar o container descarta tudo. Para repetir os testes na mesma base, rode `npm run test:integration` novamente antes de encerrar o container.
 
