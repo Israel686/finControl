@@ -47,6 +47,7 @@ export async function conferirTabelas(pool: Pool) {
         const resultado = await pool.query<{ pronto: boolean }>(`
             SELECT to_regclass('public.categorias') IS NOT NULL
                AND to_regclass('public.movimentacoes') IS NOT NULL
+               AND to_regclass('public.usuarios') IS NOT NULL
                AND to_regclass('public._prisma_migrations') IS NOT NULL AS pronto
         `);
         if (!resultado.rows[0]?.pronto) {
