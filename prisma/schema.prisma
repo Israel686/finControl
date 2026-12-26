@@ -9,6 +9,17 @@ datasource db {
   provider = "postgresql"
 }
 
+model Usuario {
+  id           Int      @id @default(autoincrement())
+  nome         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(254)
+  senhaHash    String   @map("senha_hash")
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  @@map("usuarios")
+}
+
 model Categoria {
   id            Int            @id @default(autoincrement())
   nome          String         @db.VarChar(50)

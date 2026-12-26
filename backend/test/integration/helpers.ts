@@ -24,6 +24,7 @@ export function testeComBanco(nome: string, executar: () => Promise<void>) {
         const resultado = await pool.query(`
             SELECT 1 FROM public.categorias
             UNION ALL SELECT 1 FROM public.movimentacoes
+            UNION ALL SELECT 1 FROM public.usuarios
             LIMIT 1
         `);
         if (resultado.rowCount) {
@@ -33,7 +34,7 @@ export function testeComBanco(nome: string, executar: () => Promise<void>) {
         // Só agende a limpeza quando o banco começou vazio.
         t.after(async () => {
             await abrirBancoTeste();
-            await pool.query("TRUNCATE public.movimentacoes, public.categorias");
+            await pool.query("TRUNCATE public.movimentacoes, public.categorias, public.usuarios");
         });
         await executar();
     });
