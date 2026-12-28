@@ -43,7 +43,7 @@ O `npm ci` gera o cliente em `backend/src/generated/prisma/`. Essa pasta é igno
 
 ### Modelo de usuários
 
-A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela `usuarios` e o índice único de e-mail. As tabelas financeiras permanecem independentes. O cadastro e o login por HTTP serão implementados em etapas posteriores.
+A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela `usuarios` e o índice único de e-mail usado por `POST /usuarios`. Login e vínculo com os registros financeiros são as próximas etapas.
 
 | Campo no Prisma | Coluna | Regra |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migra
 | `criadoEm` | `criado_em` | O banco preenche a data de criação por padrão. |
 | `atualizadoEm` | `atualizado_em` | O Prisma preenche na criação e nas atualizações. |
 
-O modelo não normaliza o e-mail nem calcula o hash. O futuro serviço de cadastro deverá tratar esses dados antes de gravar o usuário e omitir `senhaHash` das respostas.
+O cadastro normaliza o e-mail antes da inserção. O serviço calcula o hash com o scrypt assíncrono do Node.js e gera um sal aleatório de 16 bytes para cada conta. O campo `senha_hash` guarda o algoritmo, seus parâmetros, o sal e o resultado. Os parâmetros usados são N = 32768, r = 8 e p = 3. [Referência de armazenamento de senhas da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt)
 
 ### Banco existente com categorias e movimentações
 
@@ -118,7 +118,7 @@ Para começar com tabelas vazias, execute `db:test:down` antes de `db:test:up`. 
 
 ### Qual comando usar?
 
-- `npm test` simula os métodos do Prisma para categorias e movimentações, sem precisar de Docker.
+- `npm test` simula os métodos do Prisma para usuários, categorias e movimentações, sem precisar de Docker.
 - `npm run test:db` testa a conexão configurada para a aplicação no ambiente normal.
 - `npm run db:test:check` confirma o [destino de testes](backend/test/integration/setup.ts), as tabelas e o histórico. Se houver migrations pendentes, execute `npm run db:test:migrate` e verifique novamente.
 - `npm run test:integration` executa as rotas com Fastify e consultas reais no PostgreSQL descartável.
@@ -139,7 +139,7 @@ O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run d
 
 O [teste das migrations](backend/test/integration/migrations.test.ts) compara as pastas versionadas com o histórico do PostgreSQL e exige uma aplicação concluída por migration. O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
 
-Os [testes de usuários](backend/test/integration/usuarios.test.ts) usam o Prisma diretamente para conferir a criação de uma conta fictícia, as datas automáticas e a rejeição de e-mail duplicado.
+Os [testes de usuários](backend/test/integration/usuarios.test.ts) conferem as datas automáticas e a unicidade do e-mail no banco. Também exercitam o cadastro por HTTP, verificam o hash persistido e enviam duas requisições simultâneas com o mesmo e-mail.
 
 Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa `movimentacoes`, `categorias` e `usuarios`. Os IDs podem continuar crescendo entre os testes.
 
@@ -148,6 +148,26 @@ Se a suíte encontrar registros antes de um cenário, ela o interrompe sem limpa
 ## Exemplo de uso
 
 Envie os pedidos abaixo para `http://localhost:3333` em um banco de desenvolvimento. Use os IDs devolvidos na criação no lugar dos exemplos `2` e `10`. O DELETE remove o lançamento do banco configurado.
+
+### Cadastrar um usuário
+
+Envie os três campos em JSON para `POST /usuarios`. O nome aceita de 1 a 100 caracteres após remover espaços nas pontas. O e-mail deve ser válido e ter até 254 caracteres após remover espaços nas pontas e converter para minúsculas. A senha aceita de 15 a 128 caracteres, incluindo espaços, e precisa conter ao menos um caractere diferente de espaço. Os espaços da senha são preservados.
+
+```json
+{
+  "nome": " Ana ",
+  "email": " ANA@example.test ",
+  "senha": "Frase fictícia para o exemplo"
+}
+```
+
+O cadastro responde com HTTP 201 e os campos públicos da conta.
+
+```json
+{ "id": 1, "nome": "Ana", "email": "ana@example.test" }
+```
+
+Dados inválidos retornam HTTP 400 com detalhes por campo. Um segundo cadastro com `ana@example.test` retorna HTTP 409 com a mensagem `E-mail já cadastrado`.
 
 ### Criar e listar categorias
 
