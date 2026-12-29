@@ -15,6 +15,13 @@ Se ainda não tiver um `.env`, copie [.env.example](.env.example) para `.env` na
 | `DB_HOST`, `DB_USER`, `DB_NAME` | Textos obrigatórios, com espaços nas pontas removidos | Sem padrão |
 | `DB_PORT` | Porta do PostgreSQL inteira de 1 a 65535 | Sem padrão |
 | `DB_PASSWORD` | Senha obrigatória, com pelo menos um caractere diferente de espaço. Os espaços são preservados. | Sem padrão |
+| `JWT_SECRET` | Chave de assinatura da API. Use 32 bytes aleatórios em 64 caracteres hexadecimais. | Sem padrão |
+
+Para configurar a assinatura local, gere uma chave com o comando abaixo e copie o resultado para `JWT_SECRET` no seu `.env`. Use uma chave própria por ambiente. Os testes geram chaves temporárias.
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
 
 O [schema de ambiente](backend/src/config/envSchema.ts) verifica as variáveis antes de criar o pool ou abrir a porta HTTP. Se uma variável estiver inválida, a inicialização para e informa o nome do campo. Por exemplo, `PORT=` é inválido. Remova a linha para usar a porta padrão.
 
@@ -43,7 +50,7 @@ O `npm ci` gera o cliente em `backend/src/generated/prisma/`. Essa pasta é igno
 
 ### Modelo de usuários
 
-A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela `usuarios` e o índice único de e-mail usado por `POST /usuarios`. Login e vínculo com os registros financeiros são as próximas etapas.
+A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela usada no cadastro, no login e na consulta do perfil. O vínculo de categorias e movimentações com seus proprietários é a próxima etapa.
 
 | Campo no Prisma | Coluna | Regra |
 | --- | --- | --- |
@@ -168,6 +175,25 @@ O cadastro responde com HTTP 201 e os campos públicos da conta.
 ```
 
 Dados inválidos retornam HTTP 400 com detalhes por campo. Um segundo cadastro com `ana@example.test` retorna HTTP 409 com a mensagem `E-mail já cadastrado`.
+
+### Entrar e consultar o próprio perfil
+
+Após cadastrar Ana pelo exemplo acima, envie `POST /login` com o mesmo e-mail e a senha exata, incluindo eventuais espaços. A API normaliza o e-mail como no cadastro.
+
+```json
+{ "email": "ana@example.test", "senha": "Frase fictícia para o exemplo" }
+```
+
+O login responde com HTTP 200 e um objeto `{ "token": "<JWT>" }`. O token assinado com HS256 identifica a conta pelo campo `sub` e expira em uma hora. Dados inválidos geram HTTP 400 por campo. E-mail desconhecido e senha incorreta recebem a mesma resposta HTTP 401 com a mensagem `E-mail ou senha inválidos`.
+
+Envie o token recebido no cabeçalho da consulta.
+
+```http
+GET /usuarios/me
+Authorization: Bearer <JWT>
+```
+
+Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. A autenticação nesta etapa protege a consulta do perfil. As rotas financeiras seguem públicas até a implementação do vínculo de propriedade e da autorização por usuário.
 
 ### Criar e listar categorias
 
