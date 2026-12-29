@@ -17,3 +17,16 @@ export const cadastroUsuarioSchema = z.object({
 }, "Informe os dados do usuário");
 
 export type DadosCadastro = z.infer<typeof cadastroUsuarioSchema>;
+
+export const loginSchema = z.object({
+    email: cadastroUsuarioSchema.shape.email,
+    senha: z.string("Informe a senha").min(1, "Informe a senha")
+        .refine(senha => Array.from(senha).length <= 128, "A senha deve ter até 128 caracteres")
+        .regex(/^[^\p{Surrogate}]*$/u, "A senha contém um caractere inválido")
+}, "Informe o e-mail e a senha");
+
+export type DadosLogin = z.infer<typeof loginSchema>;
+
+export const identidadeSchema = z.object({
+    sub: z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.int32().positive())
+});

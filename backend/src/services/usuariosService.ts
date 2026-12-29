@@ -1,30 +1,17 @@
-import { randomBytes, scrypt } from "node:crypto";
 import { prisma } from "../dataBase/prisma.ts";
 import { AppError } from "../errors/AppError.ts";
 import { Prisma } from "../generated/prisma/client.ts";
-import type { DadosCadastro } from "../schemas/usuariosSchema.ts";
+import type { DadosCadastro, DadosLogin } from "../schemas/usuariosSchema.ts";
+import { conferirSenha, gerarHashSenha } from "./senhas.ts";
 
-async function gerarHashSenha(senha: string) {
-    const sal = randomBytes(16);
-    const N = 32768;
-    const r = 8;
-    const p = 3;
-    const chave = await new Promise<Buffer>((resolve, reject) => {
-        scrypt(senha, sal, 64, { N, r, p, maxmem: 64 * 1024 * 1024 }, (erro, resultado) => {
-            if (erro) reject(erro);
-            else resolve(resultado);
-        });
-    });
-    // Guarde também os parâmetros e o sal para verificar a senha no login.
-    return `scrypt$${N}$${r}$${p}$${sal.toString("hex")}$${chave.toString("hex")}`;
-}
+const camposPublicos = { id: true, nome: true, email: true } as const;
 
 export async function cadastrarUsuario({ nome, email, senha }: DadosCadastro) {
     const senhaHash = await gerarHashSenha(senha);
     try {
         return await prisma.usuario.create({
             data: { nome, email, senhaHash },
-            select: { id: true, nome: true, email: true }
+            select: camposPublicos
         });
     } catch (erro) {
         if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2002") {
@@ -32,4 +19,23 @@ export async function cadastrarUsuario({ nome, email, senha }: DadosCadastro) {
         }
         throw erro;
     }
+}
+
+export async function autenticarUsuario({ email, senha }: DadosLogin) {
+    const usuario = await prisma.usuario.findUnique({
+        where: { email }, select: { id: true, senhaHash: true }
+    });
+    const confere = await conferirSenha(senha, usuario?.senhaHash);
+    if (!usuario || !confere) {
+        throw new AppError("E-mail ou senha inválidos", 401);
+    }
+    return usuario.id;
+}
+
+export async function buscarPerfil(id: number) {
+    const usuario = await prisma.usuario.findUnique({ where: { id }, select: camposPublicos });
+    if (!usuario) {
+        throw new AppError("Autenticação inválida", 401);
+    }
+    return usuario;
 }

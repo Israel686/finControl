@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { validarEnv } from "../../src/config/envSchema.ts";
 
@@ -12,7 +13,10 @@ const teste = validarEnv({
 });
 
 // Tanto o pool quanto a CLI devem ignorar o .env de desenvolvimento.
-Object.assign(process.env, teste, { DOTENV_PATH: ".env.test", DOTENV_OVERRIDE: "false" });
+Object.assign(process.env, teste, {
+    JWT_SECRET: randomBytes(32).toString("hex"),
+    DOTENV_PATH: ".env.test", DOTENV_OVERRIDE: "false"
+});
 
 // O banco recém-iniciado ainda não possui tabelas.
 export async function confirmarDestinoTeste() {

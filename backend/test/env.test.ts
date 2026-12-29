@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validarEnv } from "../src/config/envSchema.ts";
+import { validarEnv, validarSegredoJwt } from "../src/config/envSchema.ts";
 
 const banco = {
     DB_HOST: "localhost",
@@ -9,6 +9,15 @@ const banco = {
     DB_PASSWORD: "  senha fictícia  ",
     DB_NAME: "fincontrol_test"
 };
+
+test("valida a chave de assinatura da API sem divulgar seu conteúdo", () => {
+    assert.equal(validarSegredoJwt("ab".repeat(32)).length, 32);
+    for (const invalido of [undefined, "", "ab".repeat(31), "z".repeat(64)]) {
+        assert.throws(() => validarSegredoJwt(invalido), {
+            message: "JWT_SECRET deve conter 64 caracteres hexadecimais."
+        });
+    }
+});
 
 test("aplica os padrões da API, converte a porta e preserva a senha", () => {
     const env = validarEnv({ ...banco, DB_HOST: " localhost ", OUTRA: "ignorada" });
