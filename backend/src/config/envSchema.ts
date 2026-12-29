@@ -8,6 +8,13 @@ const porta = z.string()
 
 const textoObrigatorio = z.string().trim().min(1);
 
+export function validarSegredoJwt(valor: string | undefined) {
+    if (!valor || !/^[a-f0-9]{64}$/i.test(valor)) {
+        throw new Error("JWT_SECRET deve conter 64 caracteres hexadecimais.");
+    }
+    return Buffer.from(valor, "hex");
+}
+
 export const envSchema = z.object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: porta.default(3333),
