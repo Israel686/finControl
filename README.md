@@ -50,7 +50,7 @@ O `npm ci` gera o cliente em `backend/src/generated/prisma/`. Essa pasta é igno
 
 ### Modelo de usuários
 
-A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela usada no cadastro, no login e na consulta do perfil. O vínculo de categorias e movimentações com seus proprietários é a próxima etapa.
+A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migration.sql) cria a tabela usada no cadastro, no login e na consulta do perfil.
 
 | Campo no Prisma | Coluna | Regra |
 | --- | --- | --- |
@@ -62,6 +62,25 @@ A [migration de usuários](prisma/migrations/20261226195000_criar_usuarios/migra
 | `atualizadoEm` | `atualizado_em` | O Prisma preenche na criação e nas atualizações. |
 
 O cadastro normaliza o e-mail antes da inserção. O serviço calcula o hash com o scrypt assíncrono do Node.js e gera um sal aleatório de 16 bytes para cada conta. O campo `senha_hash` guarda o algoritmo, seus parâmetros, o sal e o resultado. Os parâmetros usados são N = 32768, r = 8 e p = 3. [Referência de armazenamento de senhas da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt)
+
+### Propriedade de categorias e movimentações
+
+A [migration de propriedade](prisma/migrations/20261227000000_propriedade_financeira/migration.sql) acrescenta `usuario_id` opcional às duas tabelas. Cada registro existente começa com o dono pendente (`NULL`). Os IDs, datas, valores e vínculos com categorias são preservados. Quando uma movimentação recebe um dono, o banco exige que a categoria pertença à mesma conta. A chave estrangeira original de `categoria_id` também protege lançamentos pendentes.
+
+Para ensaiar a atribuição em uma cópia restaurada:
+
+1. Antes da migration, registre as quantidades de categorias e movimentações e os totais por tipo. Confira os vínculos e guarde uma lista dos IDs cuja origem foi confirmada.
+2. Após a migration, em uma transação, atribua primeiro a categoria ao usuário confirmado e depois atualize as movimentações identificadas. Se uma categoria antiga reunia lançamentos de várias pessoas, crie categorias separadas para esses donos e atualize `categoria_id` e `usuario_id` juntos em cada lançamento confirmado. Mantenha pendente toda origem incerta.
+3. Compare os totais e as quantidades antes de confirmar a transação. A quantidade de movimentações deve coincidir. Documente as categorias criadas em uma separação e confira os IDs ainda pendentes com as consultas abaixo.
+
+```sql
+SELECT COUNT(*) FROM categorias;
+SELECT tipo, COUNT(*), SUM(valor) FROM movimentacoes GROUP BY tipo ORDER BY tipo;
+SELECT id FROM categorias WHERE usuario_id IS NULL ORDER BY id;
+SELECT id, categoria_id FROM movimentacoes WHERE usuario_id IS NULL ORDER BY id;
+```
+
+As rotas financeiras continuam públicas nesta fase de transição. Os cadastros pela API geram registros pendentes. Os corpos e as respostas mantêm o contrato anterior, e um ID de proprietário enviado pelo cliente é ignorado. A próxima entrega usará a identidade do JWT nas gravações e consultas. Libere o uso compartilhado somente após testar o isolamento entre contas.
 
 ### Banco existente com categorias e movimentações
 
@@ -88,7 +107,7 @@ Confira novamente os dados. Volte à versão atual do projeto antes de aplicar a
 
 ### Aplicação das migrations pendentes
 
-Confira as variáveis `DB_*` e revise o SQL pendente. Em um banco vazio, o Prisma cria as três tabelas do projeto. Em uma base com `0_init` já registrada, a migration de usuários cria somente a nova tabela e seu índice. Ensaie primeiro na cópia restaurada quando houver dados existentes.
+Confira as variáveis `DB_*` e revise o SQL pendente. Em um banco vazio, o Prisma cria as três tabelas do projeto. A partir de `0_init`, as migrations seguintes criam a tabela de usuários e acrescentam a propriedade às tabelas financeiras. Ensaie primeiro na cópia restaurada quando houver dados existentes.
 
 ```bash
 npx prisma migrate deploy
@@ -144,7 +163,7 @@ npm run db:test:down
 
 O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run dev`. Os [testes de categorias](backend/test/integration/categorias.test.ts) conferem os limites do nome e verificam se a listagem inclui tanto uma categoria inserida por SQL quanto as criadas pela API. A suíte também cobre as listagens vazias, o CRUD de movimentações, as categorias inexistentes, os centavos, a data de 29 de fevereiro e a chave estrangeira.
 
-O [teste das migrations](backend/test/integration/migrations.test.ts) compara as pastas versionadas com o histórico do PostgreSQL e exige uma aplicação concluída por migration. O [teste do Prisma](backend/test/integration/prisma.test.ts) cria uma categoria e uma despesa pela API e lê ambas pelo Prisma. Ele confere a relação, os centavos e o dia da despesa.
+O [teste das migrations](backend/test/integration/migrations.test.ts) confere o histórico e ensaia a migration de propriedade sobre a estrutura anterior com lançamentos fictícios. Os [testes de propriedade](backend/test/integration/propriedade.test.ts) exercitam os vínculos no PostgreSQL e as respostas HTTP. O [teste do Prisma](backend/test/integration/prisma.test.ts) confere a relação entre categoria e despesa, os centavos e o dia da despesa.
 
 Os [testes de usuários](backend/test/integration/usuarios.test.ts) conferem as datas automáticas e a unicidade do e-mail no banco. Também exercitam o cadastro por HTTP, verificam o hash persistido e enviam duas requisições simultâneas com o mesmo e-mail.
 
@@ -193,7 +212,7 @@ GET /usuarios/me
 Authorization: Bearer <JWT>
 ```
 
-Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. A autenticação nesta etapa protege a consulta do perfil. As rotas financeiras seguem públicas até a implementação do vínculo de propriedade e da autorização por usuário.
+Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. A autenticação nesta etapa protege a consulta do perfil.
 
 ### Criar e listar categorias
 
