@@ -179,7 +179,9 @@ test("criar categoria remove espaços nas pontas e retorna 201", async (t) => {
     assert.equal(resposta.statusCode, 201);
     assert.deepEqual(resposta.json(), { id: 2, nome: "Alimentação" });
     assert.equal(criar.mock.callCount(), 1);
-    assert.deepEqual(criar.mock.calls[0].arguments, [{ data: { nome: "Alimentação" } }]);
+    assert.deepEqual(criar.mock.calls[0].arguments, [{
+        data: { nome: "Alimentação" }, select: { id: true, nome: true }
+    }]);
 });
 
 test("listar movimentações retorna todos os registros com valor e data serializados", async (t) => {

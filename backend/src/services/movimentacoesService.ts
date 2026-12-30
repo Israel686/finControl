@@ -3,11 +3,11 @@ import { AppError } from "../errors/AppError.ts";
 import { Prisma, type Movimentacao } from "../generated/prisma/client.ts";
 import type { DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
 
-function formatarMovimentacao({ valor, data, categoriaId, ...campos }: Movimentacao) {
+function formatarMovimentacao({ id, nome, tipo, valor, data, categoriaId }: Movimentacao) {
     // O Prisma lê DATE em UTC. A API representa o dia à meia-noite do servidor.
     const [dia] = data.toISOString().split("T");
     return {
-        ...campos, valor: valor.toFixed(2), data: new Date(dia + "T00:00:00"),
+        id, nome, tipo, valor: valor.toFixed(2), data: new Date(dia + "T00:00:00"),
         categoria_id: categoriaId
     };
 }
