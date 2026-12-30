@@ -22,7 +22,7 @@ const movimentacaoJSON = {
 };
 const registroPrisma: Movimentacao = {
     id: movimentacaoJSON.id, nome: dados.nome, tipo: dados.tipo, valor: new Prisma.Decimal(dados.valor),
-    data: new Date(dados.data), categoriaId: dados.categoria_id
+    data: new Date(dados.data), categoriaId: dados.categoria_id, usuarioId: 7
 };
 
 function simularListagem(t: TestContext, registros: Movimentacao[] = []) {
