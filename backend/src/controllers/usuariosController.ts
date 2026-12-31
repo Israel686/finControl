@@ -1,10 +1,14 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { AppError } from "../errors/AppError.ts";
+import { titularDaRequisicao } from "../hooks/autenticacao.ts";
 import { erroValidacao } from "../errors/erroValidacao.ts";
-import { cadastroUsuarioSchema, identidadeSchema, loginSchema } from "../schemas/usuariosSchema.ts";
-import { autenticarUsuario, buscarPerfil, cadastrarUsuario } from "../services/usuariosService.ts";
+import { cadastroUsuarioSchema, loginSchema } from "../schemas/usuariosSchema.ts";
+import { autenticarUsuario, cadastrarUsuario } from "../services/usuariosService.ts";
 
 export const usuariosController = {
+    async perfil(request: FastifyRequest, reply: FastifyReply) {
+        return reply.code(200).send(titularDaRequisicao(request));
+    },
+
     async criar(request: FastifyRequest, reply: FastifyReply) {
         const validacao = cadastroUsuarioSchema.safeParse(request.body);
         if (!validacao.success) {
@@ -23,20 +27,5 @@ export const usuariosController = {
         const id = await autenticarUsuario(validacao.data);
         const token = await reply.jwtSign({ sub: String(id) });
         return reply.header("Cache-Control", "no-store").code(200).send({ token });
-    },
-
-    async perfil(request: FastifyRequest, reply: FastifyReply) {
-        let identidade: unknown;
-        try {
-            identidade = await request.jwtVerify();
-        } catch {
-            throw new AppError("Autenticação inválida", 401);
-        }
-        const validacao = identidadeSchema.safeParse(identidade);
-        if (!validacao.success) {
-            throw new AppError("Autenticação inválida", 401);
-        }
-        const usuario = await buscarPerfil(validacao.data.sub);
-        return reply.header("Cache-Control", "no-store").code(200).send(usuario);
     }
 };
