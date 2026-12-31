@@ -1,3 +1,4 @@
+import type { InjectOptions } from "fastify";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { abrirBancoTeste } from "./setup.ts";
@@ -6,15 +7,32 @@ import { abrirBancoTeste } from "./setup.ts";
 export const pool = await abrirBancoTeste();
 export const { app } = await import("../../src/app.ts");
 
-export async function cadastrarCategoria(nome: string) {
-    const resposta = await app.inject({
-        method: "POST", url: "/categorias", payload: { nome }
-    });
-    assert.equal(resposta.statusCode, 201);
-    const categoria = resposta.json<{ id: number; nome: string }>();
-    assert.ok(Number.isInteger(categoria.id) && categoria.id > 0);
-    return categoria;
+export async function criarSessao(nome = "Ana") {
+    const email = `${nome.toLowerCase()}@example.test`;
+    const senha = `Uma frase de teste para ${nome}`;
+    const cadastro = await app.inject({ method: "POST", url: "/usuarios", payload: { nome, email, senha } });
+    assert.equal(cadastro.statusCode, 201);
+    const { id } = cadastro.json<{ id: number }>();
+    const login = await app.inject({ method: "POST", url: "/login", payload: { email, senha } });
+    assert.equal(login.statusCode, 200);
+    const { token } = login.json<{ token: string }>();
+
+    function requisitar(opcoes: InjectOptions) {
+        return app.inject({ ...opcoes, headers: { ...opcoes.headers, authorization: `Bearer ${token}` } });
+    }
+    async function cadastrarCategoria(nomeCategoria: string) {
+        const resposta = await requisitar({
+            method: "POST", url: "/categorias", payload: { nome: nomeCategoria }
+        });
+        assert.equal(resposta.statusCode, 201);
+        const categoria = resposta.json<{ id: number; nome: string }>();
+        assert.ok(Number.isInteger(categoria.id) && categoria.id > 0);
+        return categoria;
+    }
+    return { id, requisitar, cadastrarCategoria };
 }
+
+export type SessaoTeste = Awaited<ReturnType<typeof criarSessao>>;
 
 after(() => app.close());
 

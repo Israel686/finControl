@@ -351,6 +351,22 @@ test("categoria removida durante a gravação resulta em 404 no POST e no PUT", 
     }
 });
 
+test("DELETE procura o lançamento pelo ID da URL e pela conta de cada token", async (t) => {
+    const { remover } = simularEscrita(t);
+    remover.mock.mockImplementation(async ({ where }) => {
+        if (where.id !== registroPrisma.id || where.usuarioId !== registroPrisma.usuarioId) {
+            falharComCodigo("P2025");
+        }
+        return registroPrisma;
+    });
+    const rota = { method: "DELETE", url: `/movimentacoes/${registroPrisma.id}?usuario_id=7` } as const;
+    const alheio = await requisitar(rota, 8);
+    assert.equal(alheio.statusCode, 404);
+    const proprio = await requisitar(rota, 7);
+    assert.equal(proprio.statusCode, 200);
+    assert.deepEqual(proprio.json(), movimentacaoJSON);
+});
+
 test("as seis rotas exigem token válido e conta existente", async () => {
     const rotas: InjectOptions[] = [
         { method: "GET", url: "/categorias" }, { method: "POST", url: "/categorias" },
