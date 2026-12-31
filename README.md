@@ -80,7 +80,7 @@ SELECT id FROM categorias WHERE usuario_id IS NULL ORDER BY id;
 SELECT id, categoria_id FROM movimentacoes WHERE usuario_id IS NULL ORDER BY id;
 ```
 
-As rotas financeiras continuam públicas nesta fase de transição. Os cadastros pela API geram registros pendentes. Os corpos e as respostas mantêm o contrato anterior, e um ID de proprietário enviado pelo cliente é ignorado. A próxima entrega usará a identidade do JWT nas gravações e consultas. Libere o uso compartilhado somente após testar o isolamento entre contas.
+As seis rotas financeiras exigem o JWT de uma conta existente. O proprietário vem do token. A API ignora `usuario_id` e `usuarioId` enviados no corpo e grava o ID autenticado nas criações. Cada conta lista apenas suas categorias e movimentações. O PUT e o DELETE usam o ID da URL e o proprietário na mesma operação de banco. Registros com atribuição pendente ficam fora das consultas e alterações da API.
 
 ### Banco existente com categorias e movimentações
 
@@ -165,6 +165,8 @@ O Fastify recebe as requisições por `app.inject()`, sem precisar de `npm run d
 
 O [teste das migrations](backend/test/integration/migrations.test.ts) confere o histórico e ensaia a migration de propriedade sobre a estrutura anterior com lançamentos fictícios. Os [testes de propriedade](backend/test/integration/propriedade.test.ts) exercitam os vínculos no PostgreSQL e as respostas HTTP. O [teste do Prisma](backend/test/integration/prisma.test.ts) confere a relação entre categoria e despesa, os centavos e o dia da despesa.
 
+O [teste de isolamento](backend/test/integration/isolamento.test.ts) cadastra Ana e Bruno e obtém os tokens pelo login. Ele confere as duas listagens, os erros 404 e o estado dos lançamentos após as tentativas de acesso a dados alheios e pendentes.
+
 Os [testes de usuários](backend/test/integration/usuarios.test.ts) conferem as datas automáticas e a unicidade do e-mail no banco. Também exercitam o cadastro por HTTP, verificam o hash persistido e enviam duas requisições simultâneas com o mesmo e-mail.
 
 Os arquivos rodam em série. Reserve o container para uma execução da suíte por vez, sem outros processos gravando nele. O [código de apoio](backend/test/integration/helpers.ts) verifica o destino e exige tabelas vazias antes de cada cenário. Ao terminar, mesmo se uma asserção falhar, ele confirma o destino novamente e limpa `movimentacoes`, `categorias` e `usuarios`. Os IDs podem continuar crescendo entre os testes.
@@ -212,12 +214,13 @@ GET /usuarios/me
 Authorization: Bearer <JWT>
 ```
 
-Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. A autenticação nesta etapa protege a consulta do perfil.
+Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. Use o mesmo cabeçalho nas seis rotas de categorias e movimentações.
 
 ### Criar e listar categorias
 
 ```http
 POST /categorias
+Authorization: Bearer <JWT>
 Content-Type: application/json
 
 {"nome":"  Alimentação  "}
@@ -229,12 +232,13 @@ A API remove espaços nas pontas e responde com 201.
 {"id":2,"nome":"Alimentação"}
 ```
 
-`GET /categorias` retorna 200 com uma lista como `[{"id":2,"nome":"Alimentação"}]`. Sem categorias, retorna `[]`.
+`GET /categorias` retorna 200 com uma lista como `[{"id":2,"nome":"Alimentação"}]`. Se a conta ainda não tiver categorias, retorna `[]`.
 
 ### Registrar uma despesa
 
 ```http
 POST /movimentacoes
+Authorization: Bearer <JWT>
 Content-Type: application/json
 
 {
@@ -246,7 +250,7 @@ Content-Type: application/json
 }
 ```
 
-Com a categoria cadastrada, a resposta é 201 com o registro criado.
+Com a categoria cadastrada pela mesma conta, a resposta é 201 com o registro criado. Uma categoria de outra pessoa ou sem dono resulta em 404 no POST e no PUT.
 
 ```json
 {
@@ -263,12 +267,13 @@ O exemplo usa os valores simulados nos testes. Na entrada, envie `valor` como n�
 
 ### Consultar, editar e excluir
 
-`GET /movimentacoes` retorna 200 com uma lista de registros no formato acima. Quando não há lançamentos, o corpo é `[]`.
+`GET /movimentacoes` retorna 200 com uma lista de registros no formato acima. Quando a conta ainda não tem lançamentos, o corpo é `[]`.
 
 Para alterar o valor, envie todos os campos. O ID da URL identifica o lançamento.
 
 ```http
 PUT /movimentacoes/10
+Authorization: Bearer <JWT>
 Content-Type: application/json
 
 {
@@ -280,7 +285,7 @@ Content-Type: application/json
 }
 ```
 
-O PUT retorna 200 com o registro atualizado. `DELETE /movimentacoes/10` dispensa corpo e retorna 200 com o registro removido.
+Ao tentar alterar ou excluir um lançamento alheio ou pendente, a conta recebe 404. Para um lançamento próprio, o PUT retorna 200 com o registro atualizado. `DELETE /movimentacoes/10` dispensa corpo e retorna 200 com o registro removido.
 
 ## Validação das requisições
 
@@ -311,6 +316,7 @@ Se você enviar a despesa do exemplo com `"valor": -10`, a API responderá com H
 | Situação | HTTP | Campo da resposta | Mensagem |
 | --- | --- | --- | --- |
 | Nome da categoria vazio | 400 | `mensagem` | Informe o nome da categoria |
+| Autenticação ausente, inválida ou de conta removida nas rotas protegidas | 401 | `message` | Autenticação inválida |
 | ID inválido na URL do PUT ou DELETE | 400 | `mensagem` | O ID deve ser um número inteiro positivo |
 | JSON malformado | 400 | `code` | `FST_ERR_CTP_INVALID_JSON_BODY` |
 | Categoria inexistente no POST ou PUT de movimentações | 404 | `message` | Categoria não cadastrada |
