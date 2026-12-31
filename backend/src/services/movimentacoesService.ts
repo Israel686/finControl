@@ -12,14 +12,14 @@ function formatarMovimentacao({ id, nome, tipo, valor, data, categoriaId }: Movi
     };
 }
 
-export async function todasMovimentacoes() {
-    const registros = await prisma.movimentacao.findMany();
+export async function todasMovimentacoes(usuarioId: number) {
+    const registros = await prisma.movimentacao.findMany({ where: { usuarioId } });
     return registros.map(formatarMovimentacao);
 }
 
-async function prepararDados({ nome, tipo, valor, data, categoria_id }: DadosMovimentacao) {
+async function prepararDados(usuarioId: number, { nome, tipo, valor, data, categoria_id }: DadosMovimentacao) {
     const categoria = await prisma.categoria.findUnique({
-        where: { id: categoria_id }, select: { id: true }
+        where: { id: categoria_id, usuarioId }, select: { id: true }
     });
     if (!categoria) {
         throw new AppError("Categoria não cadastrada", 404);
@@ -40,19 +40,19 @@ function tratarErroDeEscrita(erro: unknown): never {
     throw erro;
 }
 
-export async function novaMovimentacao(move: DadosMovimentacao) {
-    const data = await prepararDados(move);
-    const registro = await prisma.movimentacao.create({ data }).catch(tratarErroDeEscrita);
+export async function novaMovimentacao(usuarioId: number, move: DadosMovimentacao) {
+    const data = await prepararDados(usuarioId, move);
+    const registro = await prisma.movimentacao.create({ data: { ...data, usuarioId } }).catch(tratarErroDeEscrita);
     return formatarMovimentacao(registro);
 }
 
-export async function alterarMovimentacao({ id, ...move }: DadosMovimentacao & { id: number }) {
-    const data = await prepararDados(move);
-    const registro = await prisma.movimentacao.update({ where: { id }, data }).catch(tratarErroDeEscrita);
+export async function alterarMovimentacao(usuarioId: number, { id, ...move }: DadosMovimentacao & { id: number }) {
+    const data = await prepararDados(usuarioId, move);
+    const registro = await prisma.movimentacao.update({ where: { id, usuarioId }, data }).catch(tratarErroDeEscrita);
     return formatarMovimentacao(registro);
 }
 
-export async function removerMovimentacao({ id }: { id: number }) {
-    const registro = await prisma.movimentacao.delete({ where: { id } }).catch(tratarErroDeEscrita);
+export async function removerMovimentacao(usuarioId: number, { id }: { id: number }) {
+    const registro = await prisma.movimentacao.delete({ where: { id, usuarioId } }).catch(tratarErroDeEscrita);
     return formatarMovimentacao(registro);
 }

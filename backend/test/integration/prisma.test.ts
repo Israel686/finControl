@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { app, cadastrarCategoria, testeComBanco } from "./helpers.ts";
+import { criarSessao, testeComBanco } from "./helpers.ts";
 
 testeComBanco("Prisma lê a movimentação e a categoria cadastradas pela API", async () => {
-    const categoria = await cadastrarCategoria("Alimentação");
-    const resposta = await app.inject({
+    const sessao = await criarSessao();
+    const categoria = await sessao.cadastrarCategoria("Alimentação");
+    const resposta = await sessao.requisitar({
         method: "POST",
         url: "/movimentacoes",
         payload: {
@@ -20,8 +21,8 @@ testeComBanco("Prisma lê a movimentação e a categoria cadastradas pela API", 
         where: { id },
         include: { categoria: true }
     });
-    assert.deepEqual(registro.categoria, { ...categoria, usuarioId: null });
-    assert.equal(registro.usuarioId, null);
+    assert.deepEqual(registro.categoria, { ...categoria, usuarioId: sessao.id });
+    assert.equal(registro.usuarioId, sessao.id);
     assert.equal(registro.categoriaId, categoria.id);
     assert.equal(registro.nome, "Mercado");
     assert.equal(registro.tipo, "despesa");

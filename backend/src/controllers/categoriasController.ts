@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { categoriaSchema } from "../schemas/categoriasSchema.ts";
+import { titularDaRequisicao } from "../hooks/autenticacao.ts";
 import { erroValidacao } from "../errors/erroValidacao.ts";
 import {
     criarCategoria,
@@ -7,8 +8,8 @@ import {
 } from "../services/categoriasService.ts";
 
 export const categoriasController = {
-    async listar(_request: FastifyRequest, reply: FastifyReply) {
-        const categorias = await todasCategorias();
+    async listar(request: FastifyRequest, reply: FastifyReply) {
+        const categorias = await todasCategorias(titularDaRequisicao(request).id);
 
         return reply.code(200).send(categorias);
     },
@@ -20,7 +21,7 @@ export const categoriasController = {
             return reply.code(400).send(erroValidacao(erro, erro.issues[0].message));
         }
 
-        const novaCategoria = await criarCategoria(validacao.data);
+        const novaCategoria = await criarCategoria(titularDaRequisicao(request).id, validacao.data);
 
         return reply.code(201).send(novaCategoria);
     }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { after, test, type TestContext } from "node:test";
+import type { InjectOptions } from "fastify";
+import { after, before, test, type TestContext } from "node:test";
 import "./ambienteSimulado.ts";
 import { app } from "../src/app.ts";
 import { prisma } from "../src/dataBase/prisma.ts";
@@ -7,7 +8,21 @@ import { Prisma, type Categoria, type Movimentacao } from "../src/generated/pris
 import type { DadosCategoria } from "../src/schemas/categoriasSchema.ts";
 import type { DadosMovimentacao } from "../src/schemas/movimentacoesSchema.ts";
 
+await app.ready();
 after(() => app.close());
+
+const buscaOriginal = prisma.usuario.findUnique;
+before(() => {
+    Object.assign(prisma.usuario, { findUnique: async ({ where }: Prisma.UsuarioFindUniqueArgs) =>
+        [7, 8].includes(where.id ?? 0) ? { id: where.id, nome: "Teste", email: "teste@example.test" } : null
+    });
+});
+after(() => { Object.assign(prisma.usuario, { findUnique: buscaOriginal }); });
+
+function requisitar(opcoes: InjectOptions, usuarioId = 7) {
+    const token = app.jwt.sign({ sub: String(usuarioId) });
+    return app.inject({ ...opcoes, headers: { ...opcoes.headers, authorization: `Bearer ${token}` } });
+}
 
 const dados: DadosMovimentacao = {
     nome: "Mercado",
@@ -27,7 +42,7 @@ const registroPrisma: Movimentacao = {
 
 function simularListagem(t: TestContext, registros: Movimentacao[] = []) {
     const { findMany } = prisma.movimentacao;
-    const listar = t.mock.fn(async () => registros);
+    const listar = t.mock.fn(async (_args: Prisma.MovimentacaoFindManyArgs) => registros);
     Object.assign(prisma.movimentacao, { findMany: listar });
     t.after(() => { Object.assign(prisma.movimentacao, { findMany }); });
     return listar;
@@ -36,7 +51,7 @@ function simularListagem(t: TestContext, registros: Movimentacao[] = []) {
 function simularCategorias(t: TestContext) {
     // O Prisma cria os métodos dinamicamente, por isso t.mock.method não os encontra.
     const { findMany, create } = prisma.categoria;
-    const listar = t.mock.fn(async (): Promise<Categoria[]> => []);
+    const listar = t.mock.fn(async (_args: Prisma.CategoriaFindManyArgs): Promise<Categoria[]> => []);
     const criar = t.mock.fn(async ({ data }: { data: DadosCategoria }) => ({
         id: 2, nome: data.nome
     }));
@@ -71,13 +86,18 @@ function falharComCodigo(code: string): never {
 
 test("listagens vazias retornam 200 e um array vazio", async (t) => {
     const { listar } = simularCategorias(t);
-    simularListagem(t);
+    const listarMovimentos = simularListagem(t);
     for (const url of ["/categorias", "/movimentacoes"]) {
-        const resposta = await app.inject({ method: "GET", url });
+        const resposta = await requisitar({ method: "GET", url });
         assert.equal(resposta.statusCode, 200);
         assert.deepEqual(resposta.json(), []);
     }
-    assert.equal(listar.mock.callCount(), 1);
+    await requisitar({ method: "GET", url: "/categorias" }, 8);
+    await requisitar({ method: "GET", url: "/movimentacoes" }, 8);
+    for (const [i, usuarioId] of [7, 8].entries()) {
+        assert.deepEqual(listar.mock.calls[i].arguments, [{ where: { usuarioId }, select: { id: true, nome: true } }]);
+        assert.deepEqual(listarMovimentos.mock.calls[i].arguments, [{ where: { usuarioId } }]);
+    }
 });
 
 test("falha inesperada do banco retorna 500 sem expor detalhes internos", async (t) => {
@@ -88,7 +108,7 @@ test("falha inesperada do banco retorna 500 sem expor detalhes internos", async 
         });
     });
 
-    const resposta = await app.inject({ method: "GET", url: "/movimentacoes" });
+    const resposta = await requisitar({ method: "GET", url: "/movimentacoes" });
 
     assert.equal(resposta.statusCode, 500);
     assert.deepEqual(resposta.json(), {
@@ -103,7 +123,7 @@ test("um status 4xx em uma exceção desconhecida não torna a mensagem pública
         throw Object.assign(new Error("Detalhe privado do serviço"), { statusCode: 400 });
     });
 
-    const resposta = await app.inject({ method: "GET", url: "/categorias" });
+    const resposta = await requisitar({ method: "GET", url: "/categorias" });
     assert.equal(listar.mock.callCount(), 1);
     assert.equal(resposta.statusCode, 500);
     assert.deepEqual(resposta.json(), {
@@ -114,7 +134,7 @@ test("um status 4xx em uma exceção desconhecida não torna a mensagem pública
 
 test("JSON malformado retorna 400 antes de chegar ao controller", async (t) => {
     const { buscarCategoria, criar } = simularEscrita(t);
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "POST", url: "/movimentacoes",
         headers: { "content-type": "application/json" },
         payload: '{"nome":'
@@ -128,7 +148,7 @@ test("JSON malformado retorna 400 antes de chegar ao controller", async (t) => {
 
 test("tipo de conteúdo não suportado preserva o 415 do Fastify", async (t) => {
     const { criar } = simularCategorias(t);
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "POST", url: "/categorias",
         headers: { "content-type": "application/xml" },
         payload: "<categoria/>"
@@ -139,10 +159,10 @@ test("tipo de conteúdo não suportado preserva o 415 do Fastify", async (t) => 
     assert.equal(criar.mock.callCount(), 0);
 });
 
-test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t) => {
+test("nome vazio e IDs inválidos retornam 400 sem consultar os registros financeiros", async (t) => {
     const { criar } = simularCategorias(t);
     const { buscarCategoria, remover, alterar } = simularEscrita(t);
-    const categoria = await app.inject({
+    const categoria = await requisitar({
         method: "POST", url: "/categorias", payload: { nome: "   " }
     });
     assert.equal(categoria.statusCode, 400);
@@ -151,19 +171,19 @@ test("nome vazio e IDs inválidos retornam 400 sem consultar o banco", async (t)
         erros: [{ campo: "nome", mensagem: "Informe o nome da categoria" }]
     });
     assert.equal(criar.mock.callCount(), 0);
-    const excluir = await app.inject({ method: "DELETE", url: "/movimentacoes/abc" });
+    const excluir = await requisitar({ method: "DELETE", url: "/movimentacoes/abc" });
     assert.equal(excluir.statusCode, 400);
-    const editar = await app.inject({ method: "PUT", url: "/movimentacoes/0", payload: dados });
+    const editar = await requisitar({ method: "PUT", url: "/movimentacoes/0", payload: dados });
     assert.equal(editar.statusCode, 400);
     assert.equal(buscarCategoria.mock.callCount(), 0);
     assert.equal(remover.mock.callCount(), 0);
     assert.equal(alterar.mock.callCount(), 0);
 });
 
-test("POST de categorias identifica nome ausente, inválido ou longo sem consultar o banco", async (t) => {
+test("POST de categorias identifica nome ausente, inválido ou longo sem consultar os registros financeiros", async (t) => {
     const { criar } = simularCategorias(t);
     for (const payload of [{}, { nome: 42 }, { nome: "  " }, { nome: "a".repeat(51) }]) {
-        const resposta = await app.inject({ method: "POST", url: "/categorias", payload });
+        const resposta = await requisitar({ method: "POST", url: "/categorias", payload });
         assert.equal(resposta.statusCode, 400);
         assert.equal(resposta.json().erros[0].campo, "nome");
         assert.equal(resposta.json().mensagem, resposta.json().erros[0].mensagem);
@@ -173,14 +193,14 @@ test("POST de categorias identifica nome ausente, inválido ou longo sem consult
 
 test("criar categoria remove espaços nas pontas e retorna 201", async (t) => {
     const { criar } = simularCategorias(t);
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "POST", url: "/categorias", payload: { nome: "  Alimentação  " }
     });
     assert.equal(resposta.statusCode, 201);
     assert.deepEqual(resposta.json(), { id: 2, nome: "Alimentação" });
     assert.equal(criar.mock.callCount(), 1);
     assert.deepEqual(criar.mock.calls[0].arguments, [{
-        data: { nome: "Alimentação" }, select: { id: true, nome: true }
+        data: { nome: "Alimentação", usuarioId: 7 }, select: { id: true, nome: true }
     }]);
 });
 
@@ -188,7 +208,7 @@ test("listar movimentações retorna todos os registros com valor e data seriali
     const outra = { ...registroPrisma, id: 11, nome: "Transporte", valor: new Prisma.Decimal("12.50") };
     simularListagem(t, [registroPrisma, outra]);
 
-    const resposta = await app.inject({ method: "GET", url: "/movimentacoes" });
+    const resposta = await requisitar({ method: "GET", url: "/movimentacoes" });
 
     assert.equal(resposta.statusCode, 200);
     assert.deepEqual(resposta.json(), [
@@ -200,16 +220,16 @@ test("listar movimentações retorna todos os registros com valor e data seriali
 test("criar movimentação com categoria existente retorna 201 e o registro criado", async (t) => {
     const { buscarCategoria, criar } = simularEscrita(t);
 
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "POST", url: "/movimentacoes", payload: { ...dados, nome: "  Mercado  " }
     });
 
     assert.equal(resposta.statusCode, 201);
     assert.deepEqual(resposta.json(), movimentacaoJSON);
-    assert.deepEqual(buscarCategoria.mock.calls[0].arguments, [{ where: { id: 2 }, select: { id: true } }]);
+    assert.deepEqual(buscarCategoria.mock.calls[0].arguments, [{ where: { id: 2, usuarioId: 7 }, select: { id: true } }]);
     assert.deepEqual(criar.mock.calls[0].arguments, [{ data: {
         nome: dados.nome, tipo: dados.tipo, valor: dados.valor,
-        data: new Date(dados.data), categoriaId: dados.categoria_id
+        data: new Date(dados.data), categoriaId: dados.categoria_id, usuarioId: 7
     } }]);
 });
 
@@ -223,7 +243,7 @@ test("POST rejeita campos inválidos antes de consultar a categoria", async (t) 
     ];
 
     for (const invalido of casos) {
-        const resposta = await app.inject({
+        const resposta = await requisitar({
             method: "POST", url: "/movimentacoes", payload: { ...dados, ...invalido }
         });
         assert.equal(resposta.statusCode, 400, JSON.stringify(invalido));
@@ -236,7 +256,7 @@ test("POST rejeita campos inválidos antes de consultar a categoria", async (t) 
 test("categoria inexistente impede a criação da movimentação", async (t) => {
     const { buscarCategoria, criar } = simularEscrita(t);
     buscarCategoria.mock.mockImplementation(async () => null);
-    const resposta = await app.inject({ method: "POST", url: "/movimentacoes", payload: dados });
+    const resposta = await requisitar({ method: "POST", url: "/movimentacoes", payload: dados });
     assert.equal(resposta.statusCode, 404);
     assert.deepEqual(resposta.json(), {
         statusCode: 404,
@@ -251,7 +271,7 @@ test("PUT e DELETE rejeitam IDs fora do formato ou do limite da coluna", async (
     for (const id of ["1e2", "0x10", "1.5", "-1", "2147483648"]) {
         const url = `/movimentacoes/${id}`;
         for (const method of ["PUT", "DELETE"] as const) {
-            const resposta = await app.inject({ method, url, payload: method === "PUT" ? dados : undefined });
+            const resposta = await requisitar({ method, url, payload: method === "PUT" ? dados : undefined });
             assert.equal(resposta.statusCode, 400);
             assert.equal(resposta.json().erros[0].campo, "id");
         }
@@ -263,7 +283,7 @@ test("PUT e DELETE rejeitam IDs fora do formato ou do limite da coluna", async (
 
 test("PUT informa todos os campos inválidos e exige a movimentação completa", async (t) => {
     const { buscarCategoria, alterar } = simularEscrita(t);
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "PUT", url: "/movimentacoes/10",
         payload: { nome: "  ", valor: -1, tipo: "receita", categoria_id: 2 }
     });
@@ -276,13 +296,13 @@ test("PUT informa todos os campos inválidos e exige a movimentação completa",
 
 test("atualização usa o ID numérico da URL mesmo se o corpo contiver outro ID", async (t) => {
     const { alterar } = simularEscrita(t);
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "PUT", url: "/movimentacoes/10",
         payload: { ...dados, nome: "  Salário  ", tipo: "receita", id: 99 }
     });
     assert.equal(resposta.statusCode, 200);
     assert.deepEqual(alterar.mock.calls[0].arguments, [{
-        where: { id: 10 }, data: {
+        where: { id: 10, usuarioId: 7 }, data: {
             nome: "Salário", tipo: "receita", valor: dados.valor,
             data: new Date(dados.data), categoriaId: dados.categoria_id
         }
@@ -293,7 +313,7 @@ test("atualizar movimentação inexistente com categoria válida retorna 404", a
     const { alterar } = simularEscrita(t);
     alterar.mock.mockImplementation(async () => falharComCodigo("P2025"));
 
-    const resposta = await app.inject({
+    const resposta = await requisitar({
         method: "PUT", url: "/movimentacoes/10", payload: dados
     });
 
@@ -304,17 +324,17 @@ test("atualizar movimentação inexistente com categoria válida retorna 404", a
 test("excluir movimentação pelo ID da URL retorna 200 e o registro removido", async (t) => {
     const { remover } = simularEscrita(t);
 
-    const resposta = await app.inject({ method: "DELETE", url: "/movimentacoes/10" });
+    const resposta = await requisitar({ method: "DELETE", url: "/movimentacoes/10" });
 
     assert.equal(resposta.statusCode, 200);
     assert.deepEqual(resposta.json(), movimentacaoJSON);
-    assert.deepEqual(remover.mock.calls[0].arguments, [{ where: { id: 10 } }]);
+    assert.deepEqual(remover.mock.calls[0].arguments, [{ where: { id: 10, usuarioId: 7 } }]);
 });
 
 test("excluir movimentação inexistente retorna 404", async (t) => {
     const { remover } = simularEscrita(t);
     remover.mock.mockImplementation(async () => falharComCodigo("P2025"));
-    const resposta = await app.inject({ method: "DELETE", url: "/movimentacoes/10" });
+    const resposta = await requisitar({ method: "DELETE", url: "/movimentacoes/10" });
     assert.equal(resposta.statusCode, 404);
     assert.equal(resposta.json().message, "Movimentação não encontrada");
 });
@@ -325,8 +345,42 @@ test("categoria removida durante a gravação resulta em 404 no POST e no PUT", 
     alterar.mock.mockImplementation(async () => falharComCodigo("P2003"));
     for (const method of ["POST", "PUT"] as const) {
         const url = method === "POST" ? "/movimentacoes" : "/movimentacoes/10";
-        const resposta = await app.inject({ method, url, payload: dados });
+        const resposta = await requisitar({ method, url, payload: dados });
         assert.equal(resposta.statusCode, 404);
         assert.equal(resposta.json().message, "Categoria não cadastrada");
+    }
+});
+
+test("DELETE procura o lançamento pelo ID da URL e pela conta de cada token", async (t) => {
+    const { remover } = simularEscrita(t);
+    remover.mock.mockImplementation(async ({ where }) => {
+        if (where.id !== registroPrisma.id || where.usuarioId !== registroPrisma.usuarioId) {
+            falharComCodigo("P2025");
+        }
+        return registroPrisma;
+    });
+    const rota = { method: "DELETE", url: `/movimentacoes/${registroPrisma.id}?usuario_id=7` } as const;
+    const alheio = await requisitar(rota, 8);
+    assert.equal(alheio.statusCode, 404);
+    const proprio = await requisitar(rota, 7);
+    assert.equal(proprio.statusCode, 200);
+    assert.deepEqual(proprio.json(), movimentacaoJSON);
+});
+
+test("as seis rotas exigem token válido e conta existente", async () => {
+    const rotas: InjectOptions[] = [
+        { method: "GET", url: "/categorias" }, { method: "POST", url: "/categorias" },
+        { method: "GET", url: "/movimentacoes" }, { method: "POST", url: "/movimentacoes" },
+        { method: "PUT", url: "/movimentacoes/10" }, { method: "DELETE", url: "/movimentacoes/10" }
+    ];
+    const expirado = app.jwt.sign({ sub: "7", iat: Math.floor(Date.now() / 1000) - 7200 });
+    const contaRemovida = app.jwt.sign({ sub: "9" });
+    for (const rota of rotas) {
+        for (const token of [undefined, "invalido", expirado, contaRemovida]) {
+            const headers = token ? { authorization: `Bearer ${token}` } : {};
+            const resposta = await app.inject({ ...rota, headers });
+            assert.equal(resposta.statusCode, 401);
+            assert.equal(resposta.json().message, "Autenticação inválida");
+        }
     }
 });

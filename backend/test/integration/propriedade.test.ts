@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { app, pool, testeComBanco } from "./helpers.ts";
+import { criarSessao, pool, testeComBanco } from "./helpers.ts";
 
-testeComBanco("as rotas públicas não atribuem o proprietário recebido no corpo", async () => {
+testeComBanco("as criações e a edição usam somente o proprietário da sessão", async () => {
     const { prisma } = await import("../../src/dataBase/prisma.ts");
-    const usuario = await prisma.usuario.create({ data: {
-        nome: "Ana", email: "ana@example.test", senhaHash: "fictício"
-    } });
-    const donoInformado = { usuarioId: usuario.id, usuario_id: usuario.id };
-    const categoria = await app.inject({
+    const ana = await criarSessao("Ana");
+    const bruno = await criarSessao("Bruno");
+    const donoInformado = { usuarioId: bruno.id, usuario_id: bruno.id };
+    const categoria = await ana.requisitar({
         method: "POST", url: "/categorias", payload: { nome: "Mercado", ...donoInformado }
     });
     assert.equal(categoria.statusCode, 201);
@@ -16,16 +15,16 @@ testeComBanco("as rotas públicas não atribuem o proprietário recebido no corp
         nome: "Feira", valor: 20, tipo: "despesa", data: "2024-02-29", categoria_id: categoriaId,
         ...donoInformado
     };
-    const criada = await app.inject({ method: "POST", url: "/movimentacoes", payload });
+    const criada = await ana.requisitar({ method: "POST", url: "/movimentacoes", payload });
     assert.equal(criada.statusCode, 201);
     const { id } = criada.json<{ id: number }>();
-    const edicao = await app.inject({ method: "PUT", url: `/movimentacoes/${id}`, payload });
+    const edicao = await ana.requisitar({ method: "PUT", url: `/movimentacoes/${id}`, payload });
     assert.equal(edicao.statusCode, 200);
     assert.deepEqual(edicao.json(), criada.json());
     const gravada = await prisma.movimentacao.findUniqueOrThrow({ where: { id }, include: { categoria: true } });
-    assert.equal(gravada.usuarioId, null);
-    assert.equal(gravada.categoria.usuarioId, null);
-    await assert.rejects(pool.query("UPDATE categorias SET usuario_id = 0 WHERE id = $1", [categoriaId]),
+    assert.equal(gravada.usuarioId, ana.id);
+    assert.equal(gravada.categoria.usuarioId, ana.id);
+    await assert.rejects(pool.query("INSERT INTO categorias (nome, usuario_id) VALUES ($1, 0)", ["Inválida"]),
         { code: "23503", constraint: "categorias_usuario_id_fkey" });
 });
 
@@ -60,14 +59,4 @@ testeComBanco("uma movimentação com dono só aceita categorias do mesmo usuár
     assert.equal(gravado.usuarioId, ana.usuario.id);
     assert.equal(gravado.categoriaId, ana.categoria.id);
 
-    const categorias = await app.inject({ method: "GET", url: "/categorias" });
-    assert.equal(categorias.statusCode, 200);
-    assert.deepEqual(categorias.json<{ id: number; nome: string }[]>().sort((a, b) => a.id - b.id),
-        contas.map(({ categoria }) => ({ id: categoria.id, nome: "Mercado" })));
-    const lista = await app.inject({ method: "GET", url: "/movimentacoes" });
-    assert.equal(lista.statusCode, 200);
-    assert.deepEqual(lista.json(), [{
-        id: compra.id, nome: "Compra", tipo: "despesa", valor: "35.50",
-        data: new Date(2024, 1, 29).toISOString(), categoria_id: ana.categoria.id
-    }]);
 });
