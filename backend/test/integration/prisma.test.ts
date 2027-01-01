@@ -21,7 +21,7 @@ testeComBanco("Prisma lê a movimentação e a categoria cadastradas pela API", 
         where: { id },
         include: { categoria: true }
     });
-    assert.deepEqual(registro.categoria, { ...categoria, usuarioId: sessao.id });
+    assert.deepEqual(registro.categoria, { ...categoria, usuarioId: sessao.id, arquivada: false });
     assert.equal(registro.usuarioId, sessao.id);
     assert.equal(registro.categoriaId, categoria.id);
     assert.equal(registro.nome, "Mercado");

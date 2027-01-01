@@ -25,6 +25,7 @@ model Usuario {
 model Categoria {
   id                     Int            @id @default(autoincrement())
   nome                   String         @db.VarChar(50)
+  arquivada              Boolean        @default(false)
   usuarioId              Int?           @map("usuario_id")
   usuario                Usuario?       @relation(fields: [usuarioId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   movimentacoes          Movimentacao[] @relation("CategoriaDoLancamento")
