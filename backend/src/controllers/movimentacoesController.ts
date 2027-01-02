@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { movimentacaoSchema } from "../schemas/movimentacoesSchema.ts";
+import { extratoSchema } from "../schemas/extratoSchema.ts";
 import { idParamsSchema, mensagemId } from "../schemas/idSchema.ts";
 import { titularDaRequisicao } from "../hooks/autenticacao.ts";
 import { erroValidacao } from "../errors/erroValidacao.ts";
@@ -12,7 +13,11 @@ import {
 
 export const movimentacoesController = {
     async listar(request: FastifyRequest, reply: FastifyReply) {
-        const resultado = await todasMovimentacoes(titularDaRequisicao(request).id);
+        const consulta = extratoSchema.safeParse(request.query);
+        if (!consulta.success) {
+            return reply.code(400).send(erroValidacao(consulta.error));
+        }
+        const resultado = await todasMovimentacoes(titularDaRequisicao(request).id, consulta.data);
 
         return reply.code(200).send(resultado);
     },
