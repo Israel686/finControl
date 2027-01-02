@@ -17,13 +17,30 @@ export async function todasMovimentacoes(usuarioId: number) {
     return registros.map(formatarMovimentacao);
 }
 
-async function prepararDados(usuarioId: number, { nome, tipo, valor, data, categoria_id }: DadosMovimentacao) {
-    const categoria = await prisma.categoria.findUnique({
-        where: { id: categoria_id, usuarioId }, select: { id: true }
-    });
+async function verificarDestino(
+    tx: Prisma.TransactionClient, usuarioId: number, categoriaId: number, movimentacaoId?: number
+) {
+    // FOR SHARE deixa outros lançamentos passar, mas serializa a gravação com o arquivamento.
+    const [categoria] = await tx.$queryRaw<{ arquivada: boolean }[]>`
+        SELECT arquivada FROM categorias WHERE id = ${categoriaId} AND usuario_id = ${usuarioId} FOR SHARE
+    `;
     if (!categoria) {
         throw new AppError("Categoria não cadastrada", 404);
     }
+    if (!categoria.arquivada) return;
+
+    if (movimentacaoId !== undefined) {
+        // Confira e mantenha a categoria original mesmo que outro PUT chegue ao mesmo tempo.
+        const [atual] = await tx.$queryRaw<{ categoria_id: number }[]>`
+            SELECT categoria_id FROM movimentacoes WHERE id = ${movimentacaoId} AND usuario_id = ${usuarioId} FOR UPDATE
+        `;
+        if (!atual) throw new AppError("Movimentação não encontrada", 404);
+        if (atual.categoria_id === categoriaId) return;
+    }
+    throw new AppError("Categoria arquivada", 409);
+}
+
+function prepararDados({ nome, tipo, valor, data, categoria_id }: DadosMovimentacao) {
     return { nome, tipo, valor, data: new Date(data), categoriaId: categoria_id };
 }
 
@@ -41,14 +58,18 @@ function tratarErroDeEscrita(erro: unknown): never {
 }
 
 export async function novaMovimentacao(usuarioId: number, move: DadosMovimentacao) {
-    const data = await prepararDados(usuarioId, move);
-    const registro = await prisma.movimentacao.create({ data: { ...data, usuarioId } }).catch(tratarErroDeEscrita);
+    const registro = await prisma.$transaction(async tx => {
+        await verificarDestino(tx, usuarioId, move.categoria_id);
+        return tx.movimentacao.create({ data: { ...prepararDados(move), usuarioId } });
+    }).catch(tratarErroDeEscrita);
     return formatarMovimentacao(registro);
 }
 
 export async function alterarMovimentacao(usuarioId: number, { id, ...move }: DadosMovimentacao & { id: number }) {
-    const data = await prepararDados(usuarioId, move);
-    const registro = await prisma.movimentacao.update({ where: { id, usuarioId }, data }).catch(tratarErroDeEscrita);
+    const registro = await prisma.$transaction(async tx => {
+        await verificarDestino(tx, usuarioId, move.categoria_id, id);
+        return tx.movimentacao.update({ where: { id, usuarioId }, data: prepararDados(move) });
+    }).catch(tratarErroDeEscrita);
     return formatarMovimentacao(registro);
 }
 
