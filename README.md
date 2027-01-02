@@ -42,7 +42,7 @@ A validação verifica o formato dos dados. Para confirmar a conexão, execute `
 
 O [serviço de categorias](backend/src/services/categoriasService.ts) usa `prisma.categoria.findMany()` em `GET /categorias` e `prisma.categoria.create()` em `POST /categorias`. O controller valida e remove os espaços nas pontas do nome antes da gravação. Cada categoria continua tendo os campos `id` e `nome`.
 
-O [serviço de movimentações](backend/src/services/movimentacoesService.ts) usa `findMany`, `create`, `update` e `delete` do Prisma. Antes de criar ou alterar uma movimentação, consulta a categoria por ID. O [cliente Prisma](backend/src/dataBase/prisma.ts) usa o pool de conexões do `pg`. Ao executar `app.close()`, o Fastify desconecta o Prisma e depois encerra o pool.
+O [serviço de movimentações](backend/src/services/movimentacoesService.ts) usa `findMany`, `create`, `update` e `delete` do Prisma. Na criação e na edição, uma transação verifica o titular e o estado da categoria. Uma consulta parametrizada com `FOR SHARE` mantém esse estado estável até a gravação. O [cliente Prisma](backend/src/dataBase/prisma.ts) usa o pool de conexões do `pg`. Ao executar `app.close()`, o Fastify desconecta o Prisma e depois encerra o pool.
 
 O [modelo do Prisma](prisma/schema.prisma) representa as tabelas atuais. Por exemplo, `Movimentacao.categoriaId` lê a coluna `movimentacoes.categoria_id`. O corpo de `POST /movimentacoes` continua usando `categoria_id`.
 
@@ -80,7 +80,7 @@ SELECT id FROM categorias WHERE usuario_id IS NULL ORDER BY id;
 SELECT id, categoria_id FROM movimentacoes WHERE usuario_id IS NULL ORDER BY id;
 ```
 
-As seis rotas financeiras exigem o JWT de uma conta existente. O proprietário vem do token. A API ignora `usuario_id` e `usuarioId` enviados no corpo e grava o ID autenticado nas criações. Cada conta lista apenas suas categorias e movimentações. O PUT e o DELETE usam o ID da URL e o proprietário na mesma operação de banco. Registros com atribuição pendente ficam fora das consultas e alterações da API.
+As sete rotas financeiras exigem o JWT de uma conta existente. O proprietário vem do token. A API ignora `usuario_id` e `usuarioId` enviados no corpo e grava o ID autenticado nas criações. Cada conta lista apenas suas categorias e movimentações. O PUT e o DELETE usam o ID da URL e o proprietário na mesma operação de banco. Registros com atribuição pendente ficam fora das consultas e alterações da API.
 
 ### Banco existente com categorias e movimentações
 
@@ -214,7 +214,7 @@ GET /usuarios/me
 Authorization: Bearer <JWT>
 ```
 
-Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. Use o mesmo cabeçalho nas seis rotas de categorias e movimentações.
+Com um token válido, a API consulta o usuário identificado e responde com HTTP 200 e seus campos públicos, por exemplo `{ "id": 1, "nome": "Ana", "email": "ana@example.test" }`. Token ausente, inválido ou expirado, ou uma conta que já foi removida, resulta em HTTP 401. Use o mesmo cabeçalho nas sete rotas de categorias e movimentações.
 
 ### Criar e listar categorias
 
@@ -232,7 +232,20 @@ A API remove espaços nas pontas e responde com 201.
 {"id":2,"nome":"Alimentação"}
 ```
 
-`GET /categorias` retorna 200 com uma lista como `[{"id":2,"nome":"Alimentação"}]`. Se a conta ainda não tiver categorias, retorna `[]`.
+`GET /categorias` retorna 200 com uma lista como `[{"id":2,"nome":"Alimentação"}]`. A lista contém apenas as categorias ativas do titular e retorna `[]` quando todas estiverem arquivadas ou quando nenhuma tiver sido criada.
+
+### Arquivar uma categoria
+
+Para retirar a categoria 2 da lista de opções, envie a requisição abaixo, sem corpo.
+
+```http
+PATCH /categorias/2/arquivar
+Authorization: Bearer <JWT>
+```
+
+A rota retorna **204**, inclusive quando a categoria já foi arquivada. Um ID inválido retorna 400. Categoria inexistente, alheia ou sem dono retorna 404. A migration inicia as categorias existentes como ativas.
+
+Se Ana arquivar “Mercado”, as compras anteriores continuam em `GET /movimentacoes` com os mesmos valores, datas e `categoria_id`. Ela pode corrigir uma compra mantendo “Mercado” ou transferi-la para uma categoria ativa. Criar uma compra em “Mercado”, ou transferir outro lançamento para ela, retorna **409** com a mensagem `Categoria arquivada`.
 
 ### Registrar uma despesa
 
@@ -250,7 +263,7 @@ Content-Type: application/json
 }
 ```
 
-Com a categoria cadastrada pela mesma conta, a resposta é 201 com o registro criado. Uma categoria de outra pessoa ou sem dono resulta em 404 no POST e no PUT.
+Com a categoria ativa e cadastrada pela mesma conta, a resposta é 201 com o registro criado. Uma categoria de outra pessoa ou sem dono resulta em 404 no POST e no PUT.
 
 ```json
 {
@@ -317,8 +330,9 @@ Se você enviar a despesa do exemplo com `"valor": -10`, a API responderá com H
 | --- | --- | --- | --- |
 | Nome da categoria vazio | 400 | `mensagem` | Informe o nome da categoria |
 | Autenticação ausente, inválida ou de conta removida nas rotas protegidas | 401 | `message` | Autenticação inválida |
-| ID inválido na URL do PUT ou DELETE | 400 | `mensagem` | O ID deve ser um número inteiro positivo |
+| ID inválido na URL do PATCH, PUT ou DELETE | 400 | `mensagem` | O ID deve ser um número inteiro positivo |
 | JSON malformado | 400 | `code` | `FST_ERR_CTP_INVALID_JSON_BODY` |
+| Nova movimentação ou transferência para categoria própria arquivada | 409 | `message` | Categoria arquivada |
 | Categoria inexistente no POST ou PUT de movimentações | 404 | `message` | Categoria não cadastrada |
 | Movimentação inexistente no PUT com categoria válida ou no DELETE | 404 | `message` | Movimentação não encontrada |
 | Tipo de conteúdo não suportado | 415 | `code` | `FST_ERR_CTP_INVALID_MEDIA_TYPE` |
