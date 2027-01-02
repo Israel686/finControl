@@ -23,9 +23,15 @@ export async function todasMovimentacoes(usuarioId: number, filtros: FiltrosExtr
         if (filtros.fim) where.data.lte = new Date(filtros.fim);
     }
 
-    const registros = await prisma.movimentacao.findMany({
+    const consulta: Prisma.MovimentacaoFindManyArgs = {
         where, orderBy: [{ data: "desc" }, { id: "desc" }]
-    });
+    };
+    if (filtros.pagina !== undefined || filtros.limite !== undefined) {
+        const limite = filtros.limite ?? 20;
+        consulta.take = limite;
+        consulta.skip = ((filtros.pagina ?? 1) - 1) * limite;
+    }
+    const registros = await prisma.movimentacao.findMany(consulta);
     return registros.map(formatarMovimentacao);
 }
 

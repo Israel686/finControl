@@ -104,6 +104,55 @@ test("listagens vazias retornam 200 e um array vazio", async (t) => {
     }
 });
 
+test("extrato combina filtros, paginação e titular em uma consulta", async t => {
+    const listar = simularListagem(t);
+    const resposta = await requisitar({
+        method: "GET", url: "/movimentacoes",
+        query: { inicio: "2024-02-01", fim: "2024-02-29", categoria_id: "2", tipo: "despesa",
+            pagina: "3", limite: "5", usuario_id: "8" }
+    });
+    assert.equal(resposta.statusCode, 200);
+    assert.deepEqual(resposta.json(), []);
+    assert.deepEqual(listar.mock.calls[0].arguments, [{
+        where: { usuarioId: 7, categoriaId: 2, tipo: "despesa",
+            data: { gte: new Date("2024-02-01"), lte: new Date("2024-02-29") } },
+        orderBy: [{ data: "desc" }, { id: "desc" }], skip: 10, take: 5
+    }]);
+});
+
+test("extrato aceita filtros abertos e paginação com um só parâmetro", async t => {
+    const listar = simularListagem(t);
+    const casos = [
+        { query: "inicio=2026-11-30", data: { gte: new Date("2026-11-30") }, paginacao: {} },
+        { query: "fim=2026-11-30&pagina=2", data: { lte: new Date("2026-11-30") }, paginacao: { skip: 20, take: 20 } },
+        { query: "limite=100", paginacao: { skip: 0, take: 100 } }
+    ];
+    for (const [i, caso] of casos.entries()) {
+        const resposta = await requisitar({ method: "GET", url: `/movimentacoes?${caso.query}` });
+        assert.equal(resposta.statusCode, 200);
+        assert.deepEqual(listar.mock.calls[i].arguments, [{
+            where: { usuarioId: 7, ...(caso.data && { data: caso.data }) },
+            orderBy: [{ data: "desc" }, { id: "desc" }], ...caso.paginacao
+        }]);
+    }
+});
+
+test("extrato identifica parâmetros inválidos antes de consultar as movimentações", async t => {
+    const listar = simularListagem(t);
+    const casos = [
+        ["inicio=2026-02-29", "inicio"], ["fim=2026-13-01", "fim"], ["inicio=2026-02-02&fim=2026-02-01", "fim"],
+        ["tipo=entrada", "tipo"], ["categoria_id=2147483648", "categoria_id"], ["categoria_id=0", "categoria_id"],
+        ["pagina=0", "pagina"], ["pagina=1.5", "pagina"], ["limite=101", "limite"], ["limite=", "limite"],
+        ["limite=1e2", "limite"], ["tipo=receita&tipo=despesa", "tipo"]
+    ];
+    for (const [query, campo] of casos) {
+        const resposta = await requisitar({ method: "GET", url: `/movimentacoes?${query}` });
+        assert.equal(resposta.statusCode, 400, query);
+        assert.equal(resposta.json().erros[0].campo, campo);
+    }
+    assert.equal(listar.mock.callCount(), 0);
+});
+
 test("falha inesperada do banco retorna 500 sem expor detalhes internos", async (t) => {
     simularListagem(t).mock.mockImplementation(async () => {
         throw Object.assign(new Error("Falha interna em SELECT * FROM movimentacoes"), {
