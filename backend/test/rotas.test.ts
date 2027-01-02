@@ -98,7 +98,9 @@ test("listagens vazias retornam 200 e um array vazio", async (t) => {
     await requisitar({ method: "GET", url: "/movimentacoes" }, 8);
     for (const [i, usuarioId] of [7, 8].entries()) {
         assert.deepEqual(listar.mock.calls[i].arguments, [{ where: { usuarioId, arquivada: false }, select: { id: true, nome: true } }]);
-        assert.deepEqual(listarMovimentos.mock.calls[i].arguments, [{ where: { usuarioId } }]);
+        assert.deepEqual(listarMovimentos.mock.calls[i].arguments, [{
+            where: { usuarioId }, orderBy: [{ data: "desc" }, { id: "desc" }]
+        }]);
     }
 });
 

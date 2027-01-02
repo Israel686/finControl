@@ -2,6 +2,7 @@ import { prisma } from "../dataBase/prisma.ts";
 import { AppError } from "../errors/AppError.ts";
 import { Prisma, type Movimentacao } from "../generated/prisma/client.ts";
 import type { DadosMovimentacao } from "../schemas/movimentacoesSchema.ts";
+import type { FiltrosExtrato } from "../schemas/extratoSchema.ts";
 
 function formatarMovimentacao({ id, nome, tipo, valor, data, categoriaId }: Movimentacao) {
     // O Prisma lê DATE em UTC. A API representa o dia à meia-noite do servidor.
@@ -12,8 +13,19 @@ function formatarMovimentacao({ id, nome, tipo, valor, data, categoriaId }: Movi
     };
 }
 
-export async function todasMovimentacoes(usuarioId: number) {
-    const registros = await prisma.movimentacao.findMany({ where: { usuarioId } });
+export async function todasMovimentacoes(usuarioId: number, filtros: FiltrosExtrato) {
+    const where: Prisma.MovimentacaoWhereInput = { usuarioId };
+    if (filtros.tipo) where.tipo = filtros.tipo;
+    if (filtros.categoria_id) where.categoriaId = filtros.categoria_id;
+    if (filtros.inicio || filtros.fim) {
+        where.data = {};
+        if (filtros.inicio) where.data.gte = new Date(filtros.inicio);
+        if (filtros.fim) where.data.lte = new Date(filtros.fim);
+    }
+
+    const registros = await prisma.movimentacao.findMany({
+        where, orderBy: [{ data: "desc" }, { id: "desc" }]
+    });
     return registros.map(formatarMovimentacao);
 }
 
