@@ -278,9 +278,28 @@ Com a categoria ativa e cadastrada pela mesma conta, a resposta é 201 com o reg
 
 O exemplo usa os valores simulados nos testes. Na entrada, envie `valor` como número e `data` como texto no formato `AAAA-MM-DD`. Na resposta, o serviço formata `valor` como texto com duas casas decimais, como `"35.00"`. A data representa a meia-noite do dia informado no fuso do servidor e aparece em UTC no JSON.
 
-### Consultar, editar e excluir
+### Consultar o extrato
 
-`GET /movimentacoes` retorna 200 com uma lista de registros no formato acima. Quando a conta ainda não tem lançamentos, o corpo é `[]`.
+`GET /movimentacoes` retorna 200 com um array dos lançamentos do titular do JWT. A ordenação começa pela data mais recente e usa o maior ID primeiro nos empates. O extrato inclui o histórico das categorias arquivadas.
+
+```http
+GET /movimentacoes?inicio=2026-11-01&fim=2026-11-30&categoria_id=2&tipo=despesa&pagina=2&limite=10
+Authorization: Bearer <JWT>
+```
+
+O exemplo retorna até dez despesas da categoria 2 em novembro, começando pela 11ª despesa que satisfaz os filtros.
+
+| Parâmetro opcional | Regra |
+| --- | --- |
+| `inicio`, `fim` | Datas válidas no formato `AAAA-MM-DD`, com ano a partir de 0001. Os dois dias entram no período. É possível informar apenas um dos extremos. |
+| `categoria_id` | ID inteiro positivo de 32 bits. Uma categoria alheia ou inexistente resulta em lista vazia. |
+| `tipo` | `receita` ou `despesa`. |
+| `pagina` | Inteiro positivo de 32 bits, a partir de 1. Quando só o limite é informado, a consulta usa a primeira página. |
+| `limite` | De 1 a 100 itens por página. Quando só a página é informada, o limite é 20. |
+
+Sem `pagina` e `limite`, o extrato devolve todos os registros que satisfazem os filtros. Uma página além do fim ou um filtro sem resultados retorna `200` com `[]`. Um parâmetro inválido retorna `400` com o campo em `erros`. Se o período estiver invertido, o campo indicado é `fim`.
+
+### Editar e excluir
 
 Para alterar o valor, envie todos os campos. O ID da URL identifica o lançamento.
 
