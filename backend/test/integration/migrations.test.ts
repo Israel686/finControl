@@ -16,7 +16,7 @@ testeComBanco("o banco de testes registra cada migration do projeto uma única v
     assert.ok(historico.rows.every(linha => linha.concluida));
 });
 
-testeComBanco("a migration de propriedade preserva os registros existentes e permite atribuição parcial", async () => {
+testeComBanco("as migrations preservam os registros antigos, a atribuição parcial e as categorias ativas", async () => {
     const conexao = await pool.connect();
     const lerMigration = (pasta: string) => readFile(`prisma/migrations/${pasta}/migration.sql`, "utf8");
     try {
@@ -55,6 +55,10 @@ testeComBanco("a migration de propriedade preserva os registros existentes e per
             FROM movimentacoes m JOIN categorias c ON c.id = m.categoria_id ORDER BY m.id
         `);
         assert.deepEqual(donos.rows, [{ dono: 1, dono_categoria: 1 }, { dono: null, dono_categoria: null }]);
+        await conexao.query(await lerMigration("20261228000000_arquivar_categorias"));
+        const ativas = await conexao.query("SELECT id, nome FROM categorias WHERE NOT arquivada ORDER BY id");
+        assert.deepEqual(ativas.rows, categoriasAntes);
+        assert.deepEqual((await conexao.query(movimentos)).rows, movimentosAntes);
     } finally {
         // Encerrar esta sessão também descarta suas tabelas temporárias.
         conexao.release(true);

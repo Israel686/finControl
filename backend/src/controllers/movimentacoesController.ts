@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { movimentacaoSchema, movimentacaoParamsSchema } from "../schemas/movimentacoesSchema.ts";
+import { movimentacaoSchema } from "../schemas/movimentacoesSchema.ts";
+import { idParamsSchema, mensagemId } from "../schemas/idSchema.ts";
 import { titularDaRequisicao } from "../hooks/autenticacao.ts";
 import { erroValidacao } from "../errors/erroValidacao.ts";
 import {
@@ -8,8 +9,6 @@ import {
     removerMovimentacao,
     alterarMovimentacao
 } from "../services/movimentacoesService.ts";
-
-const mensagemId = "O ID deve ser um número inteiro positivo";
 
 export const movimentacoesController = {
     async listar(request: FastifyRequest, reply: FastifyReply) {
@@ -30,7 +29,7 @@ export const movimentacoesController = {
     },
 
     async remover(request: FastifyRequest, reply: FastifyReply) {
-        const params = movimentacaoParamsSchema.safeParse(request.params);
+        const params = idParamsSchema.safeParse(request.params);
         if (!params.success) {
             return reply.code(400).send(erroValidacao(params.error, mensagemId));
         }
@@ -41,7 +40,7 @@ export const movimentacoesController = {
     },
 
     async alterar(request: FastifyRequest, reply: FastifyReply) {
-        const params = movimentacaoParamsSchema.safeParse(request.params);
+        const params = idParamsSchema.safeParse(request.params);
         if (!params.success) {
             return reply.code(400).send(erroValidacao(params.error, mensagemId));
         }
