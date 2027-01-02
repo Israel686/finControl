@@ -95,7 +95,7 @@ test("listagens vazias retornam 200 e um array vazio", async (t) => {
     await requisitar({ method: "GET", url: "/categorias" }, 8);
     await requisitar({ method: "GET", url: "/movimentacoes" }, 8);
     for (const [i, usuarioId] of [7, 8].entries()) {
-        assert.deepEqual(listar.mock.calls[i].arguments, [{ where: { usuarioId }, select: { id: true, nome: true } }]);
+        assert.deepEqual(listar.mock.calls[i].arguments, [{ where: { usuarioId, arquivada: false }, select: { id: true, nome: true } }]);
         assert.deepEqual(listarMovimentos.mock.calls[i].arguments, [{ where: { usuarioId } }]);
     }
 });
@@ -367,9 +367,10 @@ test("DELETE procura o lançamento pelo ID da URL e pela conta de cada token", a
     assert.deepEqual(proprio.json(), movimentacaoJSON);
 });
 
-test("as seis rotas exigem token válido e conta existente", async () => {
+test("as rotas financeiras exigem token válido e conta existente", async () => {
     const rotas: InjectOptions[] = [
         { method: "GET", url: "/categorias" }, { method: "POST", url: "/categorias" },
+        { method: "PATCH", url: "/categorias/2/arquivar" },
         { method: "GET", url: "/movimentacoes" }, { method: "POST", url: "/movimentacoes" },
         { method: "PUT", url: "/movimentacoes/10" }, { method: "DELETE", url: "/movimentacoes/10" }
     ];
